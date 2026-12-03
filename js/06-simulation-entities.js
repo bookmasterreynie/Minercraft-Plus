@@ -28,6 +28,7 @@ function settleSpawn(){
   if(world.dimension==='end'){settleEndSpawn();return;}
   if(world.dimension==='groundzero'){settleZeroSpawn();return;}
   if(world.dimension==='outerend'){settleRealmSpawn();return;}
+  if(world.dimension==='tesseract'){player.pos.set(.5,61,.5);player.vel.set(0,0,0);spawnPending=false;return;}
   const x=Math.floor(player.pos.x), z=Math.floor(player.pos.z);
   for(let y=CH-1;y>0;y--){ const id=world.getBlock(x,y,z); if(id>0 && (BLOCKS[id].solid || BLOCKS[id].liquid)){ player.pos.y=y+1; break; } }
   player.vel.set(0,0,0); spawnPending=false;
@@ -1092,11 +1093,11 @@ function migrateMeta(m){
   if(m.v<14){m.endPortals=[];m.endBoss={defeated:false};m.v=14;}
   if(m.v<15){if(m.mp&&typeof m.mp==='object')m.mp.pvp=!!m.mp.pvp;m.v=15;}   // 16-bit block ids, generator 4, friendly fire
   if(m.v<16){m.dayLock=false;m.v=16;}   // time of day can be frozen
-  if(!(Number.isInteger(m.generator)&&m.generator>=1&&m.generator<=14))m.generator=2;   // 1..latest (generator 13 worlds used to fall back to 2 here)
+  if(!(Number.isInteger(m.generator)&&m.generator>=1&&m.generator<=18))m.generator=2;   // 1..latest (generator 13 worlds used to fall back to 2 here)
   // v17: the Nether keeps its own generator. A world that never went to the Nether gets the
   // generator 10 Nether (biomes, fortresses, bastions); one that did keeps the Nether it has.
   if(m.v<17){const visited=m.dimension==='nether'||!!m.dimensions?.nether;m.netherGen=visited?m.generator:Math.max(10,m.generator);m.v=17;}
-  if(!(Number.isInteger(m.netherGen)&&m.netherGen>=1&&m.netherGen<=14))m.netherGen=m.generator;   // keep the generator a world was built with (4+ used to fall back to 2)
+  if(!(Number.isInteger(m.netherGen)&&m.netherGen>=1&&m.netherGen<=16))m.netherGen=Math.min(m.generator,16);   // keep the generator a world was built with (4+ used to fall back to 2)
   // v18: gravestones, map waypoints (per dimension) and living-village growth
   if(m.v<18){m.graves=[];m.waypoints={};m.villages={};m.v=18;}
   // v19: the Atomic Age — blast records (craters, fallout), armed bombs, radiation dose, boss and silo state
@@ -1107,6 +1108,19 @@ function migrateMeta(m){
   if(m.v<21){const e=m.endBoss||{},visited=m.dimension==='end'||!!m.dimensions?.end||!!e.defeated||Number.isFinite(e.hp)&&e.hp>0;m.endGen=visited?1:2;m.v=21;}
   // v22: the Outer Realm (gateway, heart pedestals, Elder Dragon, reward) and its generator
   if(m.v<22){m.realm={};m.realmGen=1;m.v=22;}
+  // v23: Grand Overworld landmarks, Nether huts and the Tesseract. Existing terrain stays intact; new chunks use generator 15.
+  if(m.v<23){m.generator=15;m.netherGen=15;m.tesseractPhase=(m.tesseractPhase|0)%4;m.tesseractClock=Number.isFinite(m.tesseractClock)?m.tesseractClock:0;m.v=23;}
+  // v24: expanded Grand Overworld/Nether landmarks; old chunks remain untouched, newly generated chunks use 16.
+  if(m.v<24){if(m.generator===15)m.generator=16;if(m.netherGen===15)m.netherGen=16;m.v=24;}
+  // v25: Deep Dark / sculk generation for unexplored Overworld chunks. Existing chunks stay byte-for-byte intact.
+  if(m.v<25){if(m.generator<17)m.generator=17;if(!Number.isInteger(m.netherGen)||m.netherGen>16)m.netherGen=16;m.features=Object.assign({atomicAge:true,deepDark:true,redstone:true},m.features||{});m.v=25;}
+  if(m.v<27){if(m.generator>=17)m.generator=18;m.v=27;}
+  if(!m.features||typeof m.features!=='object'||Array.isArray(m.features))m.features={atomicAge:true,deepDark:true,redstone:true,animals:true};else m.features=Object.assign({atomicAge:true,deepDark:true,redstone:true,animals:true},m.features);
+  if(!m.notePitches||typeof m.notePitches!=='object'||Array.isArray(m.notePitches))m.notePitches={};if(!Array.isArray(m.minecarts))m.minecarts=[];
+  // v26: persisted gameplay rules and sculk warning progress.
+  if(m.v<26){m.sculkWarnings=0;m.rules={doDaylightCycle:true,doMobSpawning:true,keepInventory:false};m.v=26;}
+  if(!Number.isInteger(m.sculkWarnings)||m.sculkWarnings<0)m.sculkWarnings=0;
+  if(!m.rules||typeof m.rules!=='object'||Array.isArray(m.rules))m.rules={doDaylightCycle:true,doMobSpawning:true,keepInventory:false};else m.rules=Object.assign({doDaylightCycle:true,doMobSpawning:true,keepInventory:false},m.rules);
   if(m.endGen!==1&&m.endGen!==2)m.endGen=1;if(!m.realm||typeof m.realm!=='object'||Array.isArray(m.realm))m.realm={};m.realmGen=1;
   if(!m.ocean||typeof m.ocean!=='object'||Array.isArray(m.ocean))m.ocean={};
   if(!m.decor||typeof m.decor!=='object'||Array.isArray(m.decor))m.decor={};
@@ -1114,7 +1128,7 @@ function migrateMeta(m){
   if(!Array.isArray(m.graves))m.graves=[];if(!m.waypoints||typeof m.waypoints!=='object'||Array.isArray(m.waypoints))m.waypoints={};if(!m.villages||typeof m.villages!=='object'||Array.isArray(m.villages))m.villages={};
   return m;
 }
-function mobRecord(e){return {kind:e.kind,x:e.pos.x,y:e.pos.y,z:e.pos.z,hp:e.hp,yaw:e.yaw,baby:e.baby,breedCD:e.breedCD,persistent:e.persistent,tamed:!!e.tamed,owner:e.owner||'',sitting:!!e.sitting,saddled:!!e.saddled,shorn:e.shorn||0,size:e.size||1,home:e.home||null,job:e.job||null,stock:e.stock||null,name:e.name||''};}
+function mobRecord(e){return {kind:e.kind,x:e.pos.x,y:e.pos.y,z:e.pos.z,hp:e.hp,yaw:e.yaw,baby:e.baby,breedCD:e.breedCD,persistent:e.persistent,tamed:!!e.tamed,owner:e.owner||'',sitting:!!e.sitting,sleeping:!!e.sleeping,campGuard:e.campGuard||null,campSlot:e.campSlot||null,saddled:!!e.saddled,shorn:e.shorn||0,size:e.size||1,home:e.home||null,job:e.job||null,stock:e.stock||null,name:e.name||''};}
 function saveMobs(){return entities.filter(e=>!e.dead&&e.kind!=='starwing'&&!(MOB_DEFS[e.kind]?.aquatic&&!e.persistent&&!aquaSpotOk(e.pos.x,e.pos.y,e.pos.z))).map(mobRecord).concat(dormantMobs);}
 // a water mob's saved spot is fine if its body (or the cell under it) is in water; unloaded counts as unknown (true)
 function aquaSpotOk(x,y,z){const id=world.getBlock(Math.floor(x),Math.floor(y+.3),Math.floor(z));if(id<0)return true;const w=i=>i>0&&(BLOCKS[i]?.fluid==='water'||BLOCKS[i]?.aquatic);return w(id)||w(world.getBlock(Math.floor(x),Math.floor(y-.3),Math.floor(z)));}
@@ -1677,7 +1691,9 @@ function buildShapeCache(){
   anvil:[[.125,0,.125,.875,.25,.875],[.25,.25,.3125,.75,.3125,.6875],[.375,.3125,.375,.625,.625,.625],[0,.625,.1875,1,1,.8125]],
   campfire:[[.3125,0,.3125,.6875,.0625,.6875,'campfire_embers'],[0,0,.0625,1,.25,.3125],[0,0,.6875,1,.25,.9375],[.0625,.1875,0,.3125,.4375,1],[.6875,.1875,0,.9375,.4375,1]],
   lectern:[[0,0,0,1,.125,1,'planks'],[.25,.125,.25,.75,.75,.75],[.0625,.75,.0625,.9375,.9375,.9375]],
-  bell:[[0,0,.375,.125,1,.625,'stone'],[.875,0,.375,1,1,.625,'stone'],[.125,.8125,.4375,.875,.9375,.5625,'stone'],[.3125,.3125,.3125,.6875,.8125,.6875],[.25,.25,.25,.75,.375,.75]]};
+  bell:[[0,0,.375,.125,1,.625,'stone'],[.875,0,.375,1,1,.625,'stone'],[.125,.8125,.4375,.875,.9375,.5625,'stone'],[.3125,.3125,.3125,.6875,.8125,.6875],[.25,.25,.25,.75,.375,.75]],
+  rail:[[.05,.025,.12,.95,.10,.22,'life_rail'],[.05,.025,.78,.95,.10,.88,'life_rail'],[.12,0,.1,.18,.055,.9,'life_rail'],[.32,0,.1,.38,.055,.9,'life_rail'],[.52,0,.1,.58,.055,.9,'life_rail'],[.72,0,.1,.78,.055,.9,'life_rail'],[.92,0,.1,.98,.055,.9,'life_rail']],
+  vine:[[.1,0,.1,.9,1,.9,'life_vine']]};
  for(const b of BLOCKS)if(b&&shapes[b.model])SHAPE_CACHE[b.id]=rotateShape(shapes[b.model],b.facing||0);
  for(const type of ['fence','pane'])for(let mask=0;mask<16;mask++){
    const a=shapes[type].map(b=>b.slice()),thin=type==='pane';
@@ -1686,7 +1702,10 @@ function buildShapeCache(){
  }
 }
 function shapeBoxes(id,x=0,y=0,z=0){
- const b=BLOCKS[id];if(b?.model==='portal'){const alongZ=world.getBlock(x,y,z-1)===id||world.getBlock(x,y,z+1)===id;return alongZ?[[.4375,0,0,.5625,1,1]]:SHAPE_CACHE[id];}if(b?.model==='fence'||b?.model==='pane'){
+ const b=BLOCKS[id];
+ if(b?.model==='rail'){const tile=b.tex?.all||'life_rail';return [[.05,.025,.12,.95,.10,.22,tile],[.05,.025,.78,.95,.10,.88,tile],...[.12,.32,.52,.72,.92].map(v=>[v,.0,.1,v+.055,.055,.9,tile])];}
+ if(b?.model==='vine'){const attached=[];const solid=(xx,yy,zz)=>!!BLOCKS[world.getBlock(xx,yy,zz)]?.solid;if(solid(x,y,z+1))attached.push([0,0,.9375,1,1,1,'life_vine']);if(solid(x,y,z-1))attached.push([0,0,0,1,1,.0625,'life_vine']);if(solid(x+1,y,z))attached.push([.9375,0,0,1,1,1,'life_vine']);if(solid(x-1,y,z))attached.push([0,0,0,.0625,1,1,'life_vine']);if(!attached.length&&solid(x,y+1,z))attached.push([.0625,.9375,.0625,.9375,1,.9375,'life_vine']);return attached.length?attached:[[.0625,0,.0625,.9375,1,.9375,'life_vine']];}
+ if(b?.model==='portal'){const alongZ=world.getBlock(x,y,z-1)===id||world.getBlock(x,y,z+1)===id;return alongZ?[[.4375,0,0,.5625,1,1]]:SHAPE_CACHE[id];}if(b?.model==='fence'||b?.model==='pane'){
   let mask=0;for(let i=0;i<4;i++){const dir=SHAPE_DIR[i],n=BLOCKS[world.getBlock(x+dir[0],y,z+dir[1])];if(n&&(n.opaque||n.model===b.model||n.model==='gate'||n.model==='gate_open'))mask|=1<<i;}
   return CONNECT_CACHE[b.model][mask];
  }
@@ -2320,14 +2339,14 @@ function switchDimension(next,source=null,mode='portal'){
  if(!saveWorld()){toast('Travel cancelled: save the world successfully first');return false;}
  const meta=readMeta();if(!meta)return false;const current=world.dimension||'overworld',states=world.dimensionStates||{};states[current]=captureDimension(meta);
  const saved=states[next]||{},scale=next==='nether'?1/8:8;
- const fixed=d=>d==='end'||d==='groundzero'||d==='outerend';
+ const fixed=d=>d==='end'||d==='groundzero'||d==='outerend'||d==='tesseract';
  const linked=source&&(world.portalLinks||[]).slice().reverse().find(p=>p[current]&&portalKey(p[current])===portalKey(source))?.[next];
  const x=linked?.x??clamp((source?.x??player.pos.x)*scale,-490000,490000),z=linked?.z??clamp((source?.z??player.pos.z)*scale,-490000,490000);
  const state={spawn:null,containers:[],mobs:[],mobChunks:[],items:[],xpOrbs:[],signs:[],tnt:[],pistons:[],plantAges:[],endPortals:[],blasts:[],bombs:[],time:meta.time,days:meta.days,weather:{type:'clear',remaining:600},...saved};
  if(fixed(next)||fixed(current)||mode==='home'){
   // End and Ground Zero travel and going home use fixed destinations instead of scaled portal links;
   // stepping back through a Fission Gate returns you to the gate you left from
-  const home=next==='overworld'?(mode==='gate'&&saved.p?[saved.p.x,saved.p.y,saved.p.z]:saved.spawn||[saved.p?.x??0.5,saved.p?.y??80,saved.p?.z??0.5]):next==='groundzero'?[.5,60,150.5]:next==='outerend'?[.5,61,34.5]:[100.5,49,.5];
+  const home=next==='overworld'?(mode==='gate'&&saved.p?[saved.p.x,saved.p.y,saved.p.z]:saved.spawn||[saved.p?.x??0.5,saved.p?.y??80,saved.p?.z??0.5]):next==='groundzero'?[.5,60,150.5]:next==='outerend'?[.5,61,34.5]:next==='tesseract'?[.5,61,.5]:[100.5,49,.5];
   const merged={...meta,...state,p:{...meta.p,x:home[0],y:home[1],z:home[2]},dimension:next,dimensions:states,pendingItems:meta.pendingItems};
   beginGame(meta.seed,merged,meta.mode);portalState.arrival=null;portalState.cooldown=3;portalState.time=0;portalState.mustLeave=true;spawnPending=true;if(next==='overworld'&&mode!=='gate')respawnPending=true;world.keepArrival=mode==='gate';return true;
  }
@@ -2341,7 +2360,7 @@ function settleNetherSpawn(){
 }
 function tickPortals(dt){
  portalState.cooldown=Math.max(0,portalState.cooldown-dt);
- const p=player.pos,last=portalState.lastPos;portalState.lastPos={x:p.x,y:p.y,z:p.z};let f=null;if(world.dimension==='end'||world.dimension==='groundzero'||world.dimension==='outerend')return;
+ const p=player.pos,last=portalState.lastPos;portalState.lastPos={x:p.x,y:p.y,z:p.z};let f=null;if(world.dimension==='end'||world.dimension==='groundzero'||world.dimension==='outerend'||world.dimension==='tesseract')return;
  const at=(x,y,z)=>{if(world.getBlock(x,y,z)!==B.portal)return null;const frame=findPortal(x,y,z);if(!frame)invalidatePortal(x,y,z);return frame;};
  for(const dy of [.1,1]){f=at(Math.floor(p.x),Math.floor(p.y+dy),Math.floor(p.z));if(f)break;}
  // Creative flight may cross an entire portal voxel between rendered frames.

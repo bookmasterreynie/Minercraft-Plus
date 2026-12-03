@@ -294,7 +294,7 @@
    1. CONFIG & SMALL HELPERS
    ========================================================================= */
 const CS = 16, CH = 128, SEA = 62;
-const CONFIG = { shaders:'off', renderDistance: 12, settingsV:2, sensitivity: 1.0, fov: 70, difficulty:'normal',meshingWorkers:true,fancyLeaves:true,smoothLighting:true,mipmaps:false,maxFps:0 };
+const CONFIG = { shaders:'off', renderDistance: 12, settingsV:2, sensitivity: 1.0, fov: 70, difficulty:'normal',meshingWorkers:true,fancyLeaves:true,smoothLighting:true,mipmaps:false,maxFps:0, featureAtomicAge:true, featureDeepDark:true, featureRedstone:true };
 const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
 const lerp = (a,b,t)=> a+(b-a)*t;
 function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
@@ -348,7 +348,7 @@ defBlock(33,'dead_bush',{label:'Dead Bush',tex:{all:'dead_bush'},solid:false,opa
 defBlock(34,'torch',{label:'Torch',tex:{all:'torch'},solid:false,opaque:false,model:'torch',ao:false,hardness:0,sound:'wood',light:14});
 defBlock(35,'redstone_ore',{label:'Redstone Ore',tex:{all:'redstone_ore'},hardness:3,tool:'pickaxe',needsTool:true,minTier:3,drop:273});
 defBlock(36,'spruce_planks',{label:'Spruce Planks',tex:{all:'spruce_planks'},hardness:2,sound:'wood',tool:'axe'});
-defBlock(37,'grass_taiga',{label:'Grass Block',tex:{top:'grass_taiga_top',bottom:'dirt',side:'grass_taiga_side'},hardness:0.6,sound:'grass',tool:'shovel',drop:2});
+defBlock(37,'grass_taiga',{label:'Taiga Grass Block',tex:{top:'grass_taiga_top',bottom:'dirt',side:'grass_taiga_side'},hardness:0.6,sound:'grass',tool:'shovel',drop:2});
 defBlock(38,'cherry_log',{label:'Cherry Log',tex:{top:'cherry_log_top',bottom:'cherry_log_top',side:'cherry_log_side'},hardness:2,sound:'wood',tool:'axe'});
 defBlock(39,'cherry_leaves',{tool:'hoe',label:'Cherry Leaves',tex:{all:'cherry_leaves'},hardness:0.2,sound:'grass',opaque:false,cutout:true,drop:0});
 defBlock(40,'birch_log',{label:'Birch Log',tex:{top:'birch_log_top',bottom:'birch_log_top',side:'birch_log_side'},hardness:2,sound:'wood',tool:'axe'});
@@ -430,7 +430,7 @@ Object.assign(BLOCKS[90],{slabTop:154,slabFull:B.stone_bricks});Object.assign(BL
 /* ---- Builders' blocks & Caves and Cliffs (save v15). Chunks store 16-bit ids:
    0-255 are the original blocks, 256-511 stay reserved for items, and new blocks
    take 512 upward in this exact order. Append only; never reorder or remove. */
-const EXT_BLOCK_BASE=512, BLOCK_ID_LIMIT=1024;
+const EXT_BLOCK_BASE=512, BLOCK_ID_LIMIT=1404;
 const EXT_TEX={};   // tile name -> texture recipe, drawn by buildCavesCliffsTextures()
 let extId=EXT_BLOCK_BASE;
 const DYES=[['white',[233,236,236]],['orange',[240,118,19]],['magenta',[189,68,179]],['light_blue',[58,175,217]],['yellow',[248,197,39]],['lime',[112,185,25]],['pink',[237,141,172]],['gray',[62,68,71]],['light_gray',[142,142,134]],['cyan',[21,137,145]],['purple',[121,42,172]],['blue',[53,57,157]],['brown',[114,71,40]],['green',[84,109,27]],['red',[160,39,34]],['black',[20,21,25]]];
@@ -678,6 +678,25 @@ xb('rimeglass','Rimeglass',{hardness:.8,sound:'glass',tool:'pickaxe'},['fn',(P,R
 xb('frostfern','Frostfern',{...XPLANT,placeAny:true},['fn',(P,R)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++)P(x,y,[0,0,0],0);for(const [cx,h,lean] of [[8,13,0],[4,9,-.25],[12,10,.25]])for(let j=0;j<h;j++){const x=Math.round(cx+lean*j);P(x,15-j,vary([170,220,236],R,12));if(j%2&&j>1){P(x-1,15-j,[220,245,255]);P(x+1,14-j,[200,236,250]);}}}]);
 xb('realm_pedestal','Heart Pedestal',{hardness:-1,sound:'stone'},{top:['fn',(P,R)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){const e=Math.min(x,y,15-x,15-y),d=Math.hypot(x-7.5,y-7.5);P(x,y,d<3.5?[16,10,24]:d<4.6?[120,90,150]:vary(e<2?[60,50,70]:[96,84,108],R,10));}}],bottom:'obsidian',side:['fn',(P,R)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++)P(x,y,vary(y<3||y>12?[60,50,70]:(x%5===2?[130,100,160]:[90,78,102]),R,10));}]});
 xb('realm_pedestal_lit','Kindled Pedestal',{hardness:-1,sound:'stone',light:15,drop:0},{top:['fn',(P,R)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){const e=Math.min(x,y,15-x,15-y),d=Math.hypot(x-7.5,y-7.5);P(x,y,d<3.5?[255,240,255]:d<4.6?[230,140,255]:vary(e<2?[60,50,70]:[96,84,108],R,10));}}],bottom:'obsidian',side:['fn',(P,R)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++)P(x,y,vary(y<3||y>12?[60,50,70]:(x%5===2?[240,170,255]:[90,78,102]),R,10));}]});
+// Deep Dark + redstone expansion (append-only block IDs 1013-1023).
+// Keep all earlier block IDs stable: existing saved chunks store these numeric IDs.
+defBlock(1013,'sculk',{label:'Sculk',tex:{all:'sculk'},hardness:.6,sound:'stone',tool:'hoe',needsTool:false});
+defBlock(1014,'sculk_sensor',{label:'Sculk Sensor',tex:{all:'sculk_sensor'},hardness:1.5,sound:'stone',light:3,model:'cube',redstoneComponent:'sculk_sensor'});
+defBlock(1015,'sculk_shrieker',{label:'Sculk Shrieker',tex:{all:'sculk_shrieker'},hardness:3,sound:'stone',redstoneComponent:'sculk_shrieker'});
+defBlock(1016,'sculk_catalyst',{label:'Sculk Catalyst',tex:{all:'sculk_catalyst'},hardness:3,sound:'stone',light:6});
+defBlock(1017,'reinforced_deepslate',{label:'Reinforced Deepslate',tex:{all:'reinforced_deepslate'},hardness:-1,sound:'stone',tool:'pickaxe',needsTool:true});
+defBlock(1018,'ancient_city_bricks',{label:'Deepslate City Bricks',tex:{all:'ancient_city_bricks'},hardness:3.5,sound:'stone',tool:'pickaxe',needsTool:true});
+defBlock(1019,'comparator',{label:'Redstone Comparator',tex:{all:'comparator'},hardness:0,sound:'stone',model:'repeater',facing:0,opaque:false,ao:false,redstoneComponent:'comparator'});
+defBlock(1020,'observer',{label:'Observer',tex:{all:'observer'},hardness:3,sound:'stone',tool:'pickaxe',needsTool:true,redstoneComponent:'observer'});
+defBlock(1021,'dropper',{label:'Dropper',tex:{all:'dropper'},hardness:3.5,sound:'stone',tool:'pickaxe',needsTool:true,container:'dispenser',facing:0,redstoneComponent:'dropper'});
+defBlock(1022,'daylight_detector',{label:'Daylight Detector',tex:{all:'daylight_detector'},hardness:.2,sound:'wood',tool:'axe',opaque:false,ao:false,redstoneComponent:'daylight_detector'});
+defBlock(1023,'tripwire_hook',{label:'Tripwire Hook',tex:{all:'tripwire_hook'},hardness:.4,sound:'wood',tool:'axe',opaque:false,ao:false,model:'lever',redstoneComponent:'tripwire_hook'});
+// Minecart track family. These IDs live above the original item range so block and item
+// registries remain disjoint; the sparse range is intentional and serialized to mesh workers.
+for(const [id,name,label,tex,drop] of [
+ [1400,'rail','Rail','rail',1251],[1401,'powered_rail','Powered Rail','powered_rail',1252],
+ [1402,'detector_rail','Detector Rail','detector_rail',1253],[1403,'activator_rail','Activator Rail','activator_rail',1254]
+])defBlock(id,name,{label,tex:{all:tex},solid:false,opaque:false,ao:false,cutout:true,model:'rail',hardness:.7,sound:'metal',tool:'pickaxe',drop,rail:true,railKind:name});
 if(extId>BLOCK_ID_LIMIT)throw Error('Block id space exhausted');
 const BLOCK_COUNT = BLOCKS.length;
 const LEAVES = new Set([8,30,39,41]);

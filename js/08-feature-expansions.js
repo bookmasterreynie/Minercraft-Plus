@@ -884,6 +884,7 @@ function hazmatShield(){let n=0;for(let i=0;i<4;i++){const s=armorSlots[i];if(s&
 function addRads(n,quiet){if(player.mode==='creative'||n<=0)return;const was=player.rads||0;player.rads=Math.min(100,was+n*(1-hazmatShield()));if(player.rads>=50&&was<50)awardAdvancement('Glowing',B.geiger_counter);if(!quiet&&n>3)toast('☢ Radiation exposure!');}
 // dose rate here (rads/second): fallout from blast records, glowing sludge, Ground Zero's background
 function doseRateAt(x,y,z){
+ if(world.features?.atomicAge===false)return 0;
  let r=0;const now=worldClock();
  for(const b of world.blasts||[]){if(!b.f)continue;const age=Math.max(0,now-b.t),I=b.f*Math.exp(-age/900);if(I<.02)continue;const d=Math.hypot(x-b.x,z-b.z),R=b.R*1.4;if(d<R)r+=I*(1-d/R)*(1-d/R);}
  const fx=Math.floor(x),fy=Math.floor(y),fz=Math.floor(z);
@@ -1399,6 +1400,7 @@ function nukeSoundLaunch(x,y,z){const r=auRig();if(!r)return;const b=auBus(r,x,y
 /* ---- silos come alive: guards, sentries and the Juggernaut on your first visit ---- */
 function siloKey(s){return s.x+','+s.z;}
 function tickSiloGuards(){
+ if(world.features?.atomicAge===false)return;
  if(net.role==='client'||(world.dimension||'overworld')!=='overworld'||CONFIG.difficulty==='peaceful')return;const s=gen?.siloAt?.(player.pos.x,player.pos.z);if(!s)return;
  const A=world.atomic||(world.atomic={}),st=(A.silos||(A.silos={}))[siloKey(s)]||(A.silos[siloKey(s)]={});
  const sd=Math.hypot(player.pos.x-s.x,player.pos.z-s.z);if(st.g||sd>34)return;
@@ -1585,6 +1587,7 @@ function threatReady(pp){
 }
 // spawning: ghouls in fallout, the odd marauder patrol at night, and the silo garrison
 {const _ths=tickHostileSpawns;tickHostileSpawns=function(dt){
+ if(world.features?.atomicAge===false)return _ths(dt);
  if(world.dimension==='groundzero')return tickZeroSpawns(dt);
  _ths(dt);if(net.role==='client'||CONFIG.difficulty==='peaceful'||world.dimension==='end'||world.dimension==='outerend')return;
  rad.spawnT=(rad.spawnT||0)-dt;if(rad.spawnT>0)return;rad.spawnT=2;

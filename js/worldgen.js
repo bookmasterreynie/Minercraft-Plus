@@ -45,11 +45,13 @@ function makeNoise(seed){
 }
 
 /* ---- Terrain generator ---- */
-function makeGen(seed, B, version=1,dimension='overworld'){
-  if(dimension==='nether')return version>=10?makeNether10(seed,B):makeNetherGen(seed,B,version);
+function makeGen(seed, B, version=1,dimension='overworld',features={}){
+  features=features||{};
+  if(dimension==='nether')return version>=10?makeNether10(seed,B,version):makeNetherGen(seed,B,version);
   if(dimension==='end')return version>=2?makeEnd2(seed,B):makeEndGen(seed,B);
   if(dimension==='groundzero')return makeZeroGen(seed,B);
   if(dimension==='outerend')return makeRealmGen(seed,B);
+  if(dimension==='tesseract')return makeTesseractGen(seed,B,version);
   const N = makeNoise(seed), N2 = makeNoise(seed+101), N3 = makeNoise(seed+202);
   const smooth = (a,b,x)=>{ const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
   const CHEESE=.36;   // generator 4 cavern threshold: lower = bigger caves
@@ -267,6 +269,214 @@ function makeGen(seed, B, version=1,dimension='overworld'){
     else{set(ox2,y+1,oz2,B.crafting_table);if(big)set(back%2===0?inX1:(back===3?inX0:inX1),y+1,back%2===0?(back===0?inZ0:inZ1):inZ1,B.chest+face);}
     // a torch inside on the wall opposite the door
     const tx=back===3?inX1:back===1?inX0:mx,tz=back===0?inZ1:back===2?inZ0:mz;if(get(tx,y+3,tz)===0)set(tx,y+3,tz,B.wall_torch+face);
+  }
+  // Generator 15: deterministic large Overworld landmarks, planned per 448-block cell.
+  const GSC=version>=16?320:448,grandPlans=new Map();
+  function grandPlan(rx,rz){
+    const key=rx+','+rz;if(grandPlans.has(key))return grandPlans.get(key);
+    const R=mulberry32((seed^Math.imul(rx,0x6c8e9cf5)^Math.imul(rz,0x4cf5ad43)^0x15a91)>>>0);let p=null;
+    if(R()<(version>=16?.90:.78)){const x=rx*GSC+48+Math.floor(R()*(GSC-96)),z=rz*GSC+48+Math.floor(R()*(GSC-96)),b=biomeAt(x,z),h=heightAt(x,z);
+      if(h>SEA+3&&h<92&&![5,6,7,8,13].includes(b)){
+        const r=R(),type=version>=16
+          ?(r<.17?'overworld_fortress':r<.33?'prison_camp':r<.49?'watchtower':r<.62?'ruined_tower':r<.75?'shrine':r<.88?'mountain_keep':'sky_bridge')
+          :(r<.23?'overworld_fortress':r<.47?'prison_camp':r<.70?'watchtower':r<.87?'ruined_tower':'shrine');
+        const radius=type==='overworld_fortress'?19:type==='prison_camp'?18:type==='watchtower'?7:type==='ruined_tower'?9:type==='mountain_keep'?23:type==='sky_bridge'?25:12;
+        const height=type==='mountain_keep'?42:type==='sky_bridge'?31:30;
+        p={type,x,z,y:h+1,seed:(R()*4294967296)>>>0,box:[x-radius,h-2,z-radius,x+radius,h+height,z+radius]};}}
+    grandPlans.set(key,p);return p;
+  }
+  function grandNear(x0,z0,x1,z1){const out=[];for(let rz=Math.floor(z0/GSC)-1;rz<=Math.floor(z1/GSC)+1;rz++)for(let rx=Math.floor(x0/GSC)-1;rx<=Math.floor(x1/GSC)+1;rx++){const p=grandPlan(rx,rz);if(p&&p.box[0]<=x1&&p.box[3]>=x0&&p.box[2]<=z1&&p.box[5]>=z0)out.push(p);}return out;}
+  function grandStructureAt(x,y,z){if(version<15)return null;for(const p of grandNear(x,z,x,z)){const b=p.box;if(x>=b[0]&&x<=b[3]&&z>=b[2]&&z<=b[5]&&y>=b[1]&&y<=b[4])return p.type;}return null;}
+  function nearestGrand(x,z,type){let best=null,bd=1e30,rx=Math.floor(x/GSC),rz=Math.floor(z/GSC);for(let r=0;r<=8;r++){for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;const p=grandPlan(rx+dx,rz+dz);if(!p||type&&p.type!==type)continue;const d=(p.x-x)**2+(p.z-z)**2;if(d<bd){bd=d;best=p;}}if(best&&r>=2)break;}return best&&{type:best.type,x:best.x,y:best.y,z:best.z};}
+  function drawGrandStructures15(d,ox,oz,I){
+    if(version<15)return;const inC=(x,z)=>x>=ox&&x<ox+16&&z>=oz&&z<oz+16;
+    const set=(x,y,z,id)=>{if(inC(x,z)&&y>0&&y<CH-1)d[I(x-ox,y,z-oz)]=id;};
+    for(const p of grandNear(ox,oz,ox+15,oz+15)){
+      const {x:cx,z:cz,y:Y,type}=p,R=mulberry32(p.seed),stone=B.stone_bricks,rough=B.cobblestone,wood=B.planks,log=B.log,glass=B.glass,fence=B.fence;
+      const floor=(rx,rz,mat=rough)=>{for(let dz=-rz;dz<=rz;dz++)for(let dx=-rx;dx<=rx;dx++){const x=cx+dx,z=cz+dz;if(!inC(x,z))continue;const gy=Math.min(Y-1,heightAt(x,z));for(let yy=Math.max(2,gy-5);yy<Y;yy++)set(x,yy,z,rough);set(x,Y,z,mat);}};
+      const clear=(rx,rz,h)=>{for(let dz=-rz;dz<=rz;dz++)for(let dx=-rx;dx<=rx;dx++)for(let y=Y+1;y<=Y+h;y++)set(cx+dx,y,cz+dz,0);};
+      if(type==='mountain_keep'){
+        floor(22,22);clear(21,21,40);
+        // Broad outer curtain wall and four high corner towers.
+        for(let dz=-20;dz<=20;dz++)for(let dx=-20;dx<=20;dx++){
+          const edge=Math.abs(dx)===20||Math.abs(dz)===20;
+          if(edge)for(let y=Y+1;y<=Y+8;y++)set(cx+dx,y,cz+dz,(y===Y+8||y===Y+1)?stone:(Math.abs(dx+dz)%7===0?fence:stone));
+        }
+        for(const [tx,tz] of [[-17,-17],[17,-17],[-17,17],[17,17]]){
+          for(let y=Y+1;y<=Y+24;y++)for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++){
+            const edge=Math.abs(dx)===3||Math.abs(dz)===3;
+            set(cx+tx+dx,y,cz+tz+dz,edge?((Math.abs(dx)===3&&Math.abs(dz)===3)?log:stone):0);
+          }
+          for(let dx=-4;dx<=4;dx++)for(let dz=-4;dz<=4;dz++)if(Math.abs(dx)===4||Math.abs(dz)===4)set(cx+tx+dx,Y+25,cz+tz+dz,fence);
+          set(cx+tx,Y+26,cz+tz,B.torch);
+        }
+        // Central keep, gatehouse, battlements and a beacon roof.
+        for(let y=Y+1;y<=Y+29;y++)for(let dx=-8;dx<=8;dx++)for(let dz=-8;dz<=8;dz++){
+          const edge=Math.abs(dx)===8||Math.abs(dz)===8;
+          let id=edge?stone:0;
+          if(y===Y+1||y===Y+15||y===Y+29)id=(edge||Math.abs(dx)<=2&&Math.abs(dz)<=2)?stone:id;
+          if(edge&&y%5===0)id=wood;
+          if(edge&&y>=Y+4&&y<=Y+9&&(dx===8||dx===-8)&&Math.abs(dz)<=2)id=glass;
+          if(dx===0&&dz===8&&y<=Y+5)id=0;
+          set(cx+dx,y,cz+dz,id);
+        }
+        for(let dx=-10;dx<=10;dx++)for(let dz=-10;dz<=10;dz++)if(Math.abs(dx)===10||Math.abs(dz)===10)set(cx+dx,Y+30,cz+dz,fence);
+        for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)set(cx+dx,Y+30,cz+dz,B.glowstone);
+        set(cx,Y+1,cz,B.chest);set(cx-3,Y+1,cz-3,B.torch);set(cx+3,Y+1,cz+3,B.torch);
+      }else if(type==='sky_bridge'){
+        // Two cliff-top towers joined by a raised, railed bridge.
+        floor(25,8);
+        const towers=[cx-18,cx+18];
+        for(const tx of towers){
+          for(let y=Y+1;y<=Y+23;y++)for(let dx=-5;dx<=5;dx++)for(let dz=-5;dz<=5;dz++){
+            const edge=Math.abs(dx)===5||Math.abs(dz)===5;
+            set(tx+dx,y,cz+dz,edge?stone:0);
+            if(edge&&y%7===0)set(tx+dx,y,cz+dz,wood);
+          }
+          for(let dx=-6;dx<=6;dx++)for(let dz=-6;dz<=6;dz++)if(Math.abs(dx)===6||Math.abs(dz)===6)set(tx+dx,Y+24,cz+dz,fence);
+          set(tx,Y+25,cz,B.glowstone);set(tx,Y+1,cz,B.chest);
+        }
+        const bx0=cx-18,bx1=cx+18;
+        for(let x=bx0;x<=bx1;x++)for(let dz=-2;dz<=2;dz++){
+          set(x,Y+12,cz+dz,wood);
+          if(Math.abs(dz)===2)for(let y=Y+13;y<=Y+15;y++)set(x,y,cz+dz,y===Y+15?fence:stone);
+          if((x-bx0)%8===0&&dz===0)set(x,Y+13,cz,B.torch);
+        }
+        for(let x=bx0+3;x<bx1;x+=6)for(let y=Y+13;y<=Y+18;y++)set(x,y,cz,log);
+      }else if(type==='watchtower'){
+        floor(7,7);clear(5,5,25);
+        for(let y=Y+1;y<=Y+22;y++)for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++){
+          const edge=Math.abs(dx)===3||Math.abs(dz)===3;let id=edge?stone:0;
+          if(edge&&y%6===0)id=wood;if(edge&&y%6>=2&&y%6<=4&&(((Math.abs(dx)===3)&&dz===0)||((Math.abs(dz)===3)&&dx===0)))id=glass;
+          if(Math.abs(dx)===3&&Math.abs(dz)===3)id=log;
+          if(y===Y+1||y===Y+8||y===Y+15||y===Y+22)id=(Math.abs(dx)<=2&&Math.abs(dz)<=2)?wood:(edge?stone:id);
+          set(cx+dx,y,cz+dz,id);
+        }
+        for(let dx=-4;dx<=4;dx++)for(let dz=-4;dz<=4;dz++)if(Math.abs(dx)===4||Math.abs(dz)===4)set(cx+dx,Y+23,cz+dz,fence);
+        set(cx,Y+2,cz+3,0);set(cx,Y+3,cz+3,0);set(cx,Y+9,cz,B.torch);set(cx,Y+16,cz,B.torch);set(cx,Y+24,cz,B.torch);set(cx+1,Y+1,cz+1,B.chest);
+      }else if(type==='overworld_fortress'){
+        floor(18,18);clear(17,17,26);
+        for(let dz=-17;dz<=17;dz++)for(let dx=-17;dx<=17;dx++){const edge=Math.abs(dx)===17||Math.abs(dz)===17;
+          if(edge)for(let y=Y+1;y<=Y+7;y++)set(cx+dx,y,cz+dz,y===Y+7?stone:((y===Y+3&&(dx+dz)%5===0)?fence:stone));
+          if(edge&&Math.abs(dx)===17&&Math.abs(dz)===17)for(let y=Y+1;y<=Y+15;y++)set(cx+dx,y,cz+dz,log);}
+        for(let dz=-6;dz<=6;dz++)for(let dx=-6;dx<=6;dx++)for(let y=Y+1;y<=Y+17;y++){const edge=Math.abs(dx)===6||Math.abs(dz)===6;let id=edge?stone:0;
+          if(y===Y+1||y===Y+17)id=stone;if(edge&&y>Y+3&&y<Y+7&&(dx===6||dx===-6)&&Math.abs(dz)<=1)id=glass;if(dx===0&&dz===6&&y<=Y+4)id=0;set(cx+dx,y,cz+dz,id);}
+        for(let dx=-8;dx<=8;dx++)for(let dz=-8;dz<=8;dz++)if(Math.abs(dx)===8||Math.abs(dz)===8)set(cx+dx,Y+18,cz+dz,fence);
+        set(cx,Y+1,cz,B.chest);set(cx-2,Y+1,cz-2,B.torch);set(cx+2,Y+1,cz+2,B.torch);
+      }else if(type==='prison_camp'){
+        floor(17,14);clear(16,13,15);
+        for(let dz=-13;dz<=13;dz++)for(let dx=-16;dx<=16;dx++)if(Math.abs(dx)===16||Math.abs(dz)===13){const gate=dz===13&&Math.abs(dx)<=2;for(let y=Y+1;y<=Y+5;y++)set(cx+dx,y,cz+dz,gate?0:(y===Y+1||y===Y+5?stone:fence));}
+        for(const [tx,tz] of [[-14,-11],[14,-11],[-14,11],[14,11]]){
+          for(let y=Y+1;y<=Y+11;y++)for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)set(cx+tx+dx,y,cz+tz+dz,(Math.abs(dx)===2||Math.abs(dz)===2)?stone:0);
+          for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)if(Math.abs(dx)===3||Math.abs(dz)===3)set(cx+tx+dx,Y+12,cz+tz+dz,fence);set(cx+tx,Y+10,cz+tz,B.torch);}
+        for(let i=-1;i<=1;i++){const bx=cx+i*8,bz=cz-2;for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)for(let y=Y+1;y<=Y+5;y++){const edge=Math.abs(dx)===3||Math.abs(dz)===3;set(bx+dx,y,bz+dz,edge?(y===Y+1?stone:fence):0);}set(bx,Y+1,bz,B.chest);}
+        for(let dx=-4;dx<=4;dx++)for(let dz=-3;dz<=3;dz++)for(let y=Y+1;y<=Y+6;y++){const edge=Math.abs(dx)===4||Math.abs(dz)===3;set(cx+dx,y,cz+dz,edge?stone:0);if(y===Y+6)set(cx+dx,y,cz+dz,wood);}
+        set(cx,Y+1,cz+2,B.torch);set(cx,Y+1,cz-2,B.chest);
+      }else if(type==='ruined_tower'){
+        floor(9,9);clear(8,8,23);
+        for(let dx=-6;dx<=6;dx++)for(let dz=-6;dz<=6;dz++){const edge=Math.abs(dx)===6||Math.abs(dz)===6,h=Y+5+Math.floor(R()*13);
+          if(edge)for(let y=Y+1;y<=h;y++)if(R()>.12||y<Y+4)set(cx+dx,y,cz+dz,(Math.abs(dx)===6&&Math.abs(dz)===6)?rough:stone);
+          if(edge&&Math.abs(dx)<5&&Math.abs(dz)<5&&R()<.06)set(cx+dx,Y+1+((R()*5)|0),cz+dz,glass);}
+        for(let i=0;i<20;i++){const dx=(R()*17|0)-8,dz=(R()*17|0)-8;if(Math.abs(dx)>6||Math.abs(dz)>6)set(cx+dx,Y+1,cz+dz,rough);}set(cx,Y+1,cz,B.chest);set(cx,Y+2,cz,B.torch);
+      }else{
+        floor(12,12);clear(11,11,16);
+        for(let dx=-9;dx<=9;dx++)for(let dz=-9;dz<=9;dz++)if(Math.abs(dx)===9||Math.abs(dz)===9)for(let y=Y+1;y<=Y+4;y++)set(cx+dx,y,cz+dz,stone);
+        for(const [dx,dz] of [[-7,-7],[7,-7],[-7,7],[7,7]])for(let y=Y+1;y<=Y+12;y++)set(cx+dx,y,cz+dz,y===Y+12?B.glowstone:stone);
+        for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)set(cx+dx,Y+5,cz+dz,wood);set(cx,Y+6,cz,B.glowstone);set(cx+2,Y+6,cz,B.chest);
+      }
+    }
+  }
+  // Generator 17: underground Ancient Cities, planned on a deterministic 1024-block grid.
+  // Each grid cell can contain at most one city; all chunk workers derive the same plan.
+  const ACELL=1024,ancientPlans=new Map();
+  function ancientPlan(gx,gz){
+    const key=gx+','+gz;if(ancientPlans.has(key))return ancientPlans.get(key);
+    const R=mulberry32((seed^Math.imul(gx,0x2c1b3c6d)^Math.imul(gz,0x297a2d39)^0x17ac1e)>>>0);let p=null;
+    if(R()<.46){const x=gx*ACELL+120+Math.floor(R()*(ACELL-240)),z=gz*ACELL+120+Math.floor(R()*(ACELL-240)),y=23+Math.floor(R()*22),h=heightAt(x,z),b=biomeAt(x,z);
+      if(h>y+22&&![5,6,7,8,13].includes(b))p={type:'ancient_city',x,z,y,seed:(R()*4294967296)>>>0,box:[x-25,y-3,z-25,x+25,y+12,z+25]};}
+    ancientPlans.set(key,p);return p;
+  }
+  function ancientNear(x0,z0,x1,z1){const out=[];for(let gz=Math.floor(z0/ACELL)-1;gz<=Math.floor(z1/ACELL)+1;gz++)for(let gx=Math.floor(x0/ACELL)-1;gx<=Math.floor(x1/ACELL)+1;gx++){const p=ancientPlan(gx,gz);if(p&&p.box[0]<=x1&&p.box[3]>=x0&&p.box[2]<=z1&&p.box[5]>=z0)out.push(p);}return out;}
+  function ancientStructureAt(x,y,z){if(version<17||features.deepDark===false)return null;for(const p of ancientNear(x,z,x,z)){const b=p.box;if(x>=b[0]&&x<=b[3]&&z>=b[2]&&z<=b[5]&&y>=b[1]&&y<=b[4])return 'ancient_city';}return null;}
+  function nearestAncientCity(x,z){let best=null,bd=1e30,gx=Math.floor(x/ACELL),gz=Math.floor(z/ACELL);for(let r=0;r<=8;r++){for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;const p=ancientPlan(gx+dx,gz+dz);if(!p)continue;const d=(p.x-x)**2+(p.z-z)**2;if(d<bd){bd=d;best=p;}}if(best&&r>=2)break;}return best&&{type:'ancient_city',x:best.x,y:best.y,z:best.z};}
+  function drawAncientCities(d,ox,oz,I){
+    const inside=(x,z)=>x>=ox&&x<ox+16&&z>=oz&&z<oz+16;
+    const set=(x,y,z,id)=>{if(inside(x,z)&&y>1&&y<CH-1)d[I(x-ox,y,z-oz)]=id;};
+    for(const p of ancientNear(ox,oz,ox+15,oz+15)){
+      const {x:cx,z:cz,y:Y}=p,R=mulberry32(p.seed),wall=B.ancient_city_bricks||B.deepslate_bricks||B.deepslate,sculk=B.sculk||B.deepslate;
+      // Irregular buried plaza, roof, perimeter, and branching streets.
+      for(let dz=-23;dz<=23;dz++)for(let dx=-23;dx<=23;dx++){
+        const r=Math.hypot(dx,dz),x=cx+dx,z=cz+dz;if(!inside(x,z)||r>23)continue;
+        const floor=Y-2+Math.floor(R()*2),rim=r>20.5||Math.abs(dx)===22||Math.abs(dz)===22;
+        set(x,floor,z,wall);set(x,floor+1,z,0);set(x,floor+2,z,0);set(x,floor+3,z,0);
+        if(rim){for(let yy=Y-1;yy<=Y+7;yy++)set(x,yy,z,wall);}
+        if((Math.abs(dx)<2||Math.abs(dz)<2)&&r<20)set(x,Y-1,z,wall);
+        if(R()<.018&&r<19)set(x,Y-1,z,sculk);
+      }
+      // Four ruined towers and a central reinforced vault.
+      for(const [tx,tz] of [[-14,-14],[14,-14],[-14,14],[14,14]]){
+        for(let yy=Y;yy<=Y+8;yy++)for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++){
+          const edge=Math.abs(dx)===2||Math.abs(dz)===2;set(cx+tx+dx,yy,cz+tz+dz,edge?wall:0);
+        }
+        set(cx+tx,Y+1,cz+tz,B.sculk_catalyst||sculk);
+      }
+      for(let yy=Y-1;yy<=Y+9;yy++)for(let dx=-4;dx<=4;dx++)for(let dz=-4;dz<=4;dz++){
+        const edge=Math.abs(dx)===4||Math.abs(dz)===4;set(cx+dx,yy,cz+dz,yy===Y-1||yy===Y+9||edge?B.reinforced_deepslate:0);
+      }
+      set(cx,Y,cz,B.sculk_shrieker||sculk);set(cx+2,Y,cz,B.sculk_sensor||sculk);set(cx-2,Y,cz,B.sculk_sensor||sculk);set(cx,Y,cz+2,B.sculk_catalyst||sculk);
+      // Scattered sculk veins and soul-lit route markers.
+      for(let n=0;n<28;n++){const dx=(R()*35-17)|0,dz=(R()*35-17)|0,x=cx+dx,z=cz+dz;if(!inside(x,z))continue;set(x,Y-1,z,sculk);if(R()<.18)set(x,Y,z,B.sculk_sensor||sculk);}
+      for(const [dx,dz] of [[0,-19],[0,19],[-19,0],[19,0]])set(cx+dx,Y+1,cz+dz,B.soul_lantern||B.lantern||B.torch);
+    }
+  }
+  // Generator 18 strongholds: deterministic underground complexes, one candidate per broad region.
+  const SH_CELL=960;
+  function strongholdPlan(gx,gz){
+    const R=mulberry32((seed ^ Math.imul(gx+731,0x45d9f3b) ^ Math.imul(gz-419,0x119de1f3))>>>0);
+    if(R()<.62)return null;
+    const x=Math.floor((gx+.5)*SH_CELL+(R()-.5)*260),z=Math.floor((gz+.5)*SH_CELL+(R()-.5)*260);
+    const y=clamp(Math.floor(heightAt(x,z)-32-(R()*10)),8,34);
+    return {type:'stronghold',x,y,z,seed:Math.floor(R()*0xffffffff)>>>0,gx,gz};
+  }
+  function strongholdNear(x0,z0,x1,z1){const out=[];for(let gz=Math.floor(z0/SH_CELL)-1;gz<=Math.floor(z1/SH_CELL)+1;gz++)for(let gx=Math.floor(x0/SH_CELL)-1;gx<=Math.floor(x1/SH_CELL)+1;gx++){const p=strongholdPlan(gx,gz);if(p&&p.x>=x0-22&&p.x<=x1+22&&p.z>=z0-22&&p.z<=z1+22)out.push(p);}return out;}
+  function strongholdAt(x,y,z){if(version<18)return null;for(const p of strongholdNear(x,z,x,z)){const dx=x-p.x,dz=z-p.z;if(Math.abs(dx)<=21&&Math.abs(dz)<=21&&y>=p.y-2&&y<=p.y+9)return 'stronghold';}return null;}
+  function drawStrongholds(d,ox,oz,I){
+    if(version<18)return;const inC=(x,z)=>x>=ox&&x<ox+16&&z>=oz&&z<oz+16;
+    const set=(x,y,z,id)=>{if(inC(x,z)&&y>1&&y<CH-1)d[I(x-ox,y,z-oz)]=id;};
+    for(const p of strongholdNear(ox,oz,ox+15,oz+15)){
+      const {x:cx,z:cz,y:Y}=p,R=mulberry32(p.seed),wall=B.stone_bricks,floor=B.cracked_stone_bricks||B.stone_bricks,trim=B.mossy_stone_bricks||B.stone_bricks;
+      // Buried 43x43 footprint: halls, four chambers, a library, and a central end portal room.
+      for(let dz=-21;dz<=21;dz++)for(let dx=-21;dx<=21;dx++){
+        const x=cx+dx,z=cz+dz,ax=Math.abs(dx),az=Math.abs(dz),outer=ax===21||az===21;
+        const corridor=(Math.abs(dx)<=2&&az<=19)||(Math.abs(dz)<=2&&ax<=19);
+        const central=ax<=7&&az<=7,roomN=ax<=6&&dz>=10&&dz<=20,roomS=ax<=6&&dz<=-10&&dz>=-20,roomE=dx>=10&&dx<=20&&az<=6,roomW=dx<=-10&&dx>=-20&&az<=6;
+        const room=roomN||roomS||roomE||roomW;
+        const inRoom=central||room||corridor;
+        if(!inRoom&&!outer)continue;
+        set(x,Y-1,z,wall);set(x,Y,z,floor);set(x,Y+7,z,wall);
+        for(let yy=Y+1;yy<=Y+6;yy++){
+          let id=0;
+          if(outer)id=wall;
+          if(corridor&&(Math.abs(dx)===2||Math.abs(dz)===2))id=wall;
+          if(central&&(ax===7||az===7))id=wall;
+          if(room&&((roomN||roomS)?ax===6:az===6))id=wall;
+          if((dx*7+dz*11+yy)%37===0&&id===wall)id=trim;
+          set(x,yy,z,id);
+        }
+        if((ax===2&&az>4&&az<19)||(az===2&&ax>4&&ax<19))if(Y%2===0)set(x,Y+5,z,B.torch);
+        if((dx===0&&dz===0)&&Y+1<CH)set(x,Y+1,z,B.chest);
+      }
+      // Portal chamber; active-looking frame blocks remain inert until the player completes the frame.
+      for(let dz=-5;dz<=5;dz++)for(let dx=-5;dx<=5;dx++){
+        if(Math.abs(dx)===5||Math.abs(dz)===5)for(let yy=Y+1;yy<=Y+6;yy++)set(cx+dx,yy,cz+dz,wall);
+        if(Math.abs(dx)<=2&&Math.abs(dz)<=2)set(cx+dx,Y,cz+dz,B.obsidian);
+      }
+      for(const [dx,dz] of [[-2,-2],[0,-2],[2,-2],[-2,0],[2,0],[-2,2],[0,2],[2,2]])set(cx+dx,Y+1,cz+dz,B.star_glass||B.obsidian);
+      // A few libraries with shelves and treasure alcoves.
+      for(let dz=12;dz<=17;dz++)for(let dx=-4;dx<=4;dx++)if(Math.abs(dx)===4&&dz%2===0)set(cx+dx,Y+1,cz+dz,B.bookshelf);
+      if(R()<.6)set(cx-15,Y+1,cz+15,B.chest);if(R()<.6)set(cx+15,Y+1,cz-15,B.chest);
+      for(const [dx,dz] of [[-18,-18],[18,-18],[-18,18],[18,18]])set(cx+dx,Y+1,cz+dz,B.torch);
+    }
   }
   function genChunk(cx, cz){
     const d = version>=4 ? new Uint16Array(CS*CS*CH) : new Uint8Array(CS*CS*CH);
@@ -699,7 +909,7 @@ function makeGen(seed, B, version=1,dimension='overworld'){
         if(up===0&&(top===B.grass||top===B.grass_taiga)&&R()<(b===9?.012:.0025))d[i+256]=b===9?B.melon:B.pumpkin;
       }
     }
-    if(version>=9){
+    if(version>=9&&features.atomicAge!==false){
       // Uranium: short veins a little rarer than iron, y 4-52, in stone or deepslate. Its own
       // random stream keeps every other feature identical to generator 8.
       const U9=mulberry32((seed^Math.imul(cx,0x2c1b3c6d)^Math.imul(cz,0x297a2d39)^0x2350b)>>>0);
@@ -708,7 +918,7 @@ function makeGen(seed, B, version=1,dimension='overworld'){
           if(x>=0&&x<16&&z>=0&&z<16&&y>0&&y<CH){const i=I(x,y,z);if(d[i]===B.stone)d[i]=B.uranium_ore;else if(d[i]===B.deepslate)d[i]=B.deepslate_uranium_ore;}
           const dir=(U9()*6)|0;if(dir===0)x++;else if(dir===1)x--;else if(dir===2)y++;else if(dir===3)y--;else if(dir===4)z++;else z--;}}
     }
-    if(version>=12){
+    if(version>=12&&features.atomicAge!==false){
       // Generator 12: uranium you can see. Stone that faces a cave (walls, floors, ceilings)
       // between y 5 and 50 sometimes carries a small glowing patch. Own stream.
       const U12=mulberry32((seed^Math.imul(cx,0x51ed27)^Math.imul(cz,0x2545f491)^0x12a7e)>>>0);
@@ -721,8 +931,11 @@ function makeGen(seed, B, version=1,dimension='overworld'){
     }
     if(version>=7)drawVillages(d,ox,oz,I);
     if(version>=10)drawRuinedPortals(d,ox,oz,I);
-    if(version>=11)drawSilos(d,ox,oz,I);
+    if(version>=11&&features.atomicAge!==false)drawSilos(d,ox,oz,I);
     if(version>=14){drawOcean14(d,ox,oz,I,bio);drawWrecks(d,ox,oz,I);drawTemples(d,ox,oz,I);}
+    if(version>=15)drawGrandStructures15(d,ox,oz,I);
+    if(version>=17&&features.deepDark!==false)drawAncientCities(d,ox,oz,I);
+    if(version>=18)drawStrongholds(d,ox,oz,I);
     return d;
   }
   // Generator 10: ruined Nether portals, one chance per 320-block cell. Each is planned from world
@@ -842,7 +1055,7 @@ function makeGen(seed, B, version=1,dimension='overworld'){
   }
   function nearestSilo(x,z){let best=null,bd=1e18;const gx=Math.floor(x/SC),gz=Math.floor(z/SC);for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const p=siloAt(gx+dx,gz+dz);if(!p)continue;const dd=(p.x-x)**2+(p.z-z)**2;if(dd<bd){bd=dd;best=p;}}return best&&{type:'silo',x:best.x,y:best.y,z:best.z,floor:best.floor,ctrl:best.ctrl};}
   function overworldStructureAt(x,y,z){if(version<10)return null;
-    if(version>=11){const s=siloAt(Math.floor(x/SC),Math.floor(z/SC));if(s&&x-s.x>=-15&&x-s.x<=(version>=13?27:15)&&Math.abs(z-s.z)<=15&&y>=s.floor-2&&y<=s.y+14)return 'silo';}
+    if(version>=11&&features.atomicAge!==false){const s=siloAt(Math.floor(x/SC),Math.floor(z/SC));if(s&&x-s.x>=-15&&x-s.x<=(version>=13?27:15)&&Math.abs(z-s.z)<=15&&y>=s.floor-2&&y<=s.y+14)return 'silo';}
     const p=ruinedPortalAt(Math.floor(x/RPC),Math.floor(z/RPC));return p&&Math.abs(x-p.x)<=7&&Math.abs(z-p.z)<=7&&Math.abs(y-p.y)<=8?'ruined_portal':null;}
   function nearestRuinedPortal(x,z){let best=null,bd=1e18;const gx=Math.floor(x/RPC),gz=Math.floor(z/RPC);for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const p=ruinedPortalAt(gx+dx,gz+dz);if(!p)continue;const dd=(p.x-x)**2+(p.z-z)**2;if(dd<bd){bd=dd;best=p;}}return best&&{type:'ruined_portal',x:best.x,y:best.y,z:best.z};}
   // ---- Generator 14, the Ocean Update. Ocean floors get life: kelp forests and seagrass in temperate
@@ -962,8 +1175,71 @@ function makeGen(seed, B, version=1,dimension='overworld'){
     return null;
   }
   // buildPiece lets living villages (section 54) grow new pieces in the same styles; it only draws through set/get
-  return {genChunk, heightAt, biomeAt, mountainAt, BIOME_NAMES, villageAt:version>=7?villageAt:()=>null, VCELL,buildPiece:(s,style,set,get)=>buildStructure(s,VSTYLE[style],set,get),structureAt:(x,y,z)=>(version>=14&&oceanStructureAt(x,y,z))||overworldStructureAt(x,y,z),wreckAt:version>=14?(x,z)=>nearestPlan(x,z,WC,wreckAt,1):()=>null,templeAt:version>=14?(x,z)=>{const t=templeAt(Math.floor(x/TC),Math.floor(z/TC));return t&&Math.abs(x-t.x)<=40&&Math.abs(z-t.z)<=40?t:null;}:()=>null,
-    nearestStructure:(x,z,t)=>version>=14&&(t==='temple'||t==='shipwreck'||t==='buried_treasure')?(()=>{const p=t==='temple'?nearestPlan(x,z,TC,templeAt,2):nearestPlan(x,z,WC,wreckAt,4);if(!p)return null;return t==='buried_treasure'?{type:t,x:p.t.x,y:p.t.y,z:p.t.z}:{type:t,x:p.x,y:p.y,z:p.z};})():t==='silo'?(version>=11?nearestSilo(x,z):null):version>=10&&(!t||t==='ruined_portal')?nearestRuinedPortal(x,z):null,siloAt:version>=11?(x,z)=>{const s=siloAt(Math.floor(x/SC),Math.floor(z/SC));return s&&Math.abs(x-s.x)<=40&&Math.abs(z-s.z)<=40?(version>=13?{...s,big:1}:s):null;}:()=>null};
+  return {genChunk, heightAt, biomeAt, mountainAt, BIOME_NAMES, villageAt:version>=7?villageAt:()=>null, VCELL,buildPiece:(s,style,set,get)=>buildStructure(s,VSTYLE[style],set,get),structureAt:(x,y,z)=>(version>=18&&strongholdAt(x,y,z))||(version>=17&&features.deepDark!==false&&ancientStructureAt(x,y,z))||(version>=15&&grandStructureAt(x,y,z))||(version>=14&&oceanStructureAt(x,y,z))||overworldStructureAt(x,y,z),wreckAt:version>=14?(x,z)=>nearestPlan(x,z,WC,wreckAt,1):()=>null,templeAt:version>=14?(x,z)=>{const t=templeAt(Math.floor(x/TC),Math.floor(z/TC));return t&&Math.abs(x-t.x)<=40&&Math.abs(z-t.z)<=40?t:null;}:()=>null,
+    nearestStructure:(x,z,t)=>t==='stronghold'&&version>=18?(()=>{let best=null,bd=1e30,gx=Math.floor(x/SH_CELL),gz=Math.floor(z/SH_CELL);for(let dz=-5;dz<=5;dz++)for(let dx=-5;dx<=5;dx++){const p=strongholdPlan(gx+dx,gz+dz);if(!p)continue;const d=(p.x-x)**2+(p.z-z)**2;if(d<bd){bd=d;best=p;}}return best?{type:'stronghold',x:best.x,y:best.y,z:best.z}:null;})():t==='ancient_city'&&version>=17&&features.deepDark!==false?nearestAncientCity(x,z):version>=15&&(!t||['overworld_fortress','prison_camp','watchtower','ruined_tower','shrine','mountain_keep','sky_bridge'].includes(t))?(nearestGrand(x,z,t)||null):version>=14&&(t==='temple'||t==='shipwreck'||t==='buried_treasure')?(()=>{const p=t==='temple'?nearestPlan(x,z,TC,templeAt,2):nearestPlan(x,z,WC,wreckAt,4);if(!p)return null;return t==='buried_treasure'?{type:t,x:p.t.x,y:p.t.y,z:p.t.z}:{type:t,x:p.x,y:p.y,z:p.z};})():t==='silo'?(version>=11&&features.atomicAge!==false?nearestSilo(x,z):null):version>=10&&(!t||t==='ruined_portal')?nearestRuinedPortal(x,z):null,siloAt:version>=11&&features.atomicAge!==false?(x,z)=>{const s=siloAt(Math.floor(x/SC),Math.floor(z/SC));return s&&Math.abs(x-s.x)<=40&&Math.abs(z-s.z)<=40?(version>=13?{...s,big:1}:s):null;}:()=>null};
+}
+
+/* Tesseract: four W-axis slices of a 4D hypercube. Each phase changes terrain,
+   materials, bridges and gravity; moving time changes the actual world geometry. */
+function makeTesseractGen(seed,B,version=1){
+ const phase=((version-1)%4+4)%4;
+ const names=['The Past · W−','The Present · W0','The Future · W+','The Echo · W∞'];
+ const palettes=[
+  {floor:B.purpur_block,frame:B.end_stone,gate:B.amethyst_block,accent:B.glowstone},
+  {floor:B.copper_block||B.purpur_block,frame:B.amethyst_block,gate:B.copper_block||B.glass,accent:B.sea_lantern},
+  {floor:B.amethyst_block,frame:B.purpur_block,gate:B.sea_lantern,accent:B.glowstone},
+  {floor:B.blackstone,frame:B.obsidian,gate:B.cracked_nether_bricks||B.nether_bricks,accent:B.soul_lantern}
+ ];
+ const pal=palettes[phase],gates=[{x:0,z:-24,y:62,phase:0},{x:24,z:0,y:68,phase:1},{x:0,z:24,y:74,phase:2},{x:-24,z:0,y:68,phase:3}];
+ const phaseSeed=(seed^Math.imul(phase+1,0x45d9f3b))>>>0;
+ function genChunk(cx,cz){
+  const d=new Uint16Array(16*16*128),I=(x,y,z)=>x+(z<<4)+(y<<8),ox=cx*16,oz=cz*16;
+  const set=(x,y,z,id)=>{if(id!==undefined&&id!==null&&x>=ox&&x<ox+16&&z>=oz&&z<oz+16&&y>0&&y<127)d[I(x-ox,y,z-oz)]=id;};
+  const line=(a,b,id)=>{const n=Math.max(Math.abs(b[0]-a[0]),Math.abs(b[1]-a[1]),Math.abs(b[2]-a[2]));for(let i=0;i<=n;i++){const t=n?i/n:0;set(Math.round(a[0]+(b[0]-a[0])*t),Math.round(a[1]+(b[1]-a[1])*t),Math.round(a[2]+(b[2]-a[2])*t),id);}};
+  // Shared arrival nexus. Its architecture shifts colour and substance with W.
+  for(let z=oz;z<oz+16;z++)for(let x=ox;x<ox+16;x++){
+   const r=Math.hypot(x+.5,z+.5);
+   if(r<19)set(x,60,z,r<13?pal.floor:pal.frame);
+   if(r<6)set(x,59,z,B.obsidian);
+   if(r<4&&Math.abs(x)<4&&Math.abs(z)<4)set(x,61,z,B.glass);
+   if(r>16&&r<18&&((x+z+phase)&3)===0)set(x,61,z,pal.accent);
+  }
+  // Project a tesseract: an outer cube, an inner cube, and corresponding-vertex links.
+  const cube=(h,yc,id)=>{const v=[];for(const sx of [-1,1])for(const sy of [-1,1])for(const sz of [-1,1])v.push([sx*h,yc+sy*h,sz*h]);
+   for(let i=0;i<v.length;i++)for(let j=i+1;j<v.length;j++){const a=v[i],b=v[j],diff=(a[0]!==b[0]?1:0)+(a[1]!==b[1]?1:0)+(a[2]!==b[2]?1:0);if(diff===1)line(a,b,id);}return v;};
+  const outer=cube(14,78,pal.frame),inner=cube(7,78,pal.gate);
+  for(let i=0;i<outer.length;i++)line(outer[i],inner[i],phase===3?pal.accent:B.glass);
+  // Temporal anchor towers rotate and change altitude across the fourth axis.
+  for(let k=0;k<4;k++){
+   const a=k*Math.PI/2+phase*.19,x=Math.round(Math.cos(a)*34),z=Math.round(Math.sin(a)*34),y=42+phase*5+k*3;
+   for(let h=0;h<11;h++)for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)if(Math.abs(dx)===2||Math.abs(dz)===2)set(x+dx,y+h,z+dz,h===0||h===10?pal.frame:pal.gate);
+   set(x,y+11,z,pal.accent);
+  }
+  // Four chronogates, one native to each W slice.
+  for(const g of gates){
+   for(let dz=-7;dz<=7;dz++)for(let dx=-7;dx<=7;dx++)if(dx*dx+dz*dz<=49){set(g.x+dx,g.y,g.z+dz,dx*dx+dz*dz<30?pal.floor:pal.frame);if(Math.abs(dx)<=1&&Math.abs(dz)<=1)set(g.x+dx,g.y+1,g.z+dz,B.glass);}
+   for(let y=g.y+1;y<=g.y+11;y++){set(g.x-5,y,g.z,pal.frame);set(g.x+5,y,g.z,pal.frame);}
+   for(let y=g.y+7;y<=g.y+11;y++){set(g.x-5,y,g.z-2,pal.gate);set(g.x+5,y,g.z+2,pal.gate);}
+   set(g.x,g.y+11,g.z,g.phase===phase?pal.accent:pal.frame);
+  }
+  // Walkways fold in a different direction in each slice.
+  for(let gateIndex=0;gateIndex<4;gateIndex++){
+   const g=gates[(gateIndex+phase)%4],steps=18;
+   for(let i=1;i<steps;i++){const t=i/steps,x=Math.round(g.x*t),z=Math.round(g.z*t),y=Math.round(60+(g.y-60)*t+Math.sin(t*Math.PI*2+phase)*4);
+    for(let w=-1;w<=1;w++)set(x+(gateIndex%2?w:0),y,z+(gateIndex%2?0:w),(i+gateIndex+phase)%4===0?pal.accent:pal.floor);}
+  }
+  // Floating islands are deterministic but occupy different W-slices.
+  for(let rz=Math.floor(oz/64)-1;rz<=Math.floor((oz+15)/64)+1;rz++)for(let rx=Math.floor(ox/64)-1;rx<=Math.floor((ox+15)/64)+1;rx++){
+   const R=mulberry32((phaseSeed^Math.imul(rx,0x45d9f3b)^Math.imul(rz,0x119de1f3)^0x4d)>>>0);if(R()>.68)continue;
+   const x=rx*64+16+Math.floor(R()*32),z=rz*64+16+Math.floor(R()*32),y=26+Math.floor(R()*66),rad=2+Math.floor(R()*6);
+   for(let dz=-rad;dz<=rad;dz++)for(let dx=-rad;dx<=rad;dx++){const dd=dx*dx+dz*dz;if(dd<=rad*rad)set(x+dx,y-Math.floor(Math.sqrt(rad*rad-dd)*.5),z+dz,dd<rad*rad*.55?pal.frame:pal.floor);}
+   if(R()<.75)set(x,y+1,z,pal.accent);
+  }
+  return d;
+ }
+ const structureAt=(x,y,z)=>{for(const g of gates)if(Math.hypot(x-g.x,z-g.z)<8&&Math.abs(y-g.y)<14)return 'time_gate';if(Math.hypot(x,z)<19&&Math.abs(y-60)<3)return 'time_nexus';if(Math.abs(x)<=15&&Math.abs(z)<=15&&Math.abs(y-78)<=15)return 'tesseract_hypercube';return null;};
+ const nearestStructure=(x,z,type)=>{const opts=type==='time_nexus'?[{x:0,y:60,z:0,type:'time_nexus'}]:type==='tesseract_hypercube'?[{x:0,y:78,z:0,type:'tesseract_hypercube'}]:gates.map(g=>({...g,type:'time_gate'}));opts.sort((a,b)=>((a.x-x)**2+(a.z-z)**2)-((b.x-x)**2+(b.z-z)**2));const p=opts[0];return p?{type:p.type,x:p.x,y:p.y,z:p.z,phase:p.phase}:null;};
+ return {genChunk,heightAt:(x,z)=>Math.hypot(x,z)<19?60:42,biomeAt:()=>phase,mountainAt:()=>0,BIOME_NAMES:names,structureAt,nearestStructure,tesseractGates:gates,phase};
 }
 
 /* Original Nether generator: self-contained, deterministic worker code. */
@@ -1003,7 +1279,7 @@ function makeNetherGen(seed,B,version=2){
    y 31, huge fungi, basalt pillars, fossils, ores, Nether Fortresses and Bastion Remnants.
    Anything that crosses a chunk edge (fungi, structures) is planned from world coordinates,
    so every chunk agrees on it whatever order chunks are generated in. */
-function makeNether10(seed,B){
+function makeNether10(seed,B,version=10){
  const N=makeNoise(seed^0x6e7210),NB=makeNoise(seed^0x51ed27),ND=makeNoise(seed^0x2545f4),LAVA=31,CH=128,REG=256;
  const BIOME_NAMES=['Nether Wastes','Crimson Forest','Warped Forest','Soul Sand Valley','Basalt Deltas'];
  const CEN=[[0,0],[.27,.05],[-.27,.05],[.03,.27],[-.02,-.27]];
@@ -1042,12 +1318,31 @@ function makeNether10(seed,B){
  function planRegion(rx,rz){
   const key=rx+','+rz;if(plans.has(key))return plans.get(key);
   const R=mulberry32((seed^Math.imul(rx,0x1f1f1f1f)^Math.imul(rz,0x2e3a5c7b)^0xf047)>>>0),x=rx*REG+56+Math.floor(R()*144),z=rz*REG+56+Math.floor(R()*144);
-  const b=biomeAt(x,z);let p;
-  if(b!==4&&R()<.5){
+  const b=biomeAt(x,z),roll=R();let p;
+  if(version>=16&&b!==4&&roll<.20){
    const s=columnSolid(x,z);let y=floorIn(s,LAVA+1,80,4);if(y<0)y=LAVA+4;y=Math.max(LAVA+3,Math.min(72,y));
    p={type:'bastion',x,z,y,H:11};p.box=[x-12,y-2,z-12,x+12,y+19,z+12];
+  }else if(version>=16&&b!==4&&roll<.28){
+   const s=columnSolid(x,z);let y=floorIn(s,LAVA+2,82,4);if(y<0)y=LAVA+5;y=Math.max(LAVA+3,Math.min(78,y));
+   p={type:'nether_hut',x,z,y,H:7};p.box=[x-9,y-2,z-8,x+9,y+11,z+8];
+  }else if(version>=16&&roll>=.28&&roll<.43){
+   const s=columnSolid(x,z);let y=floorIn(s,LAVA+1,88,4);if(y<0)y=LAVA+5;y=Math.max(LAVA+3,Math.min(80,y));
+   p={type:'nether_watchtower',x,z,y,H:8};p.box=[x-9,y-2,z-9,x+9,y+32,z+9];
+  }else if(version>=16&&roll>=.43&&roll<.59){
+   const s=columnSolid(x,z);let y=floorIn(s,LAVA+1,84,5);if(y<0)y=LAVA+5;y=Math.max(LAVA+3,Math.min(78,y));
+   p={type:'soul_forge',x,z,y,H:15};p.box=[x-17,y-2,z-17,x+17,y+21,z+17];
+  }else if(version>=16&&roll>=.59&&roll<.75){
+   const s=columnSolid(x,z);let y=floorIn(s,LAVA+1,84,5);if(y<0)y=LAVA+5;y=Math.max(LAVA+3,Math.min(78,y));
+   p={type:'piglin_prison',x,z,y,H:14};p.box=[x-16,y-2,z-16,x+16,y+16,z+16];
+  }else if(version<16&&b!==4&&roll<.5){
+   const s=columnSolid(x,z);let y=floorIn(s,LAVA+1,80,4);if(y<0)y=LAVA+4;y=Math.max(LAVA+3,Math.min(72,y));
+   p={type:'bastion',x,z,y,H:11};p.box=[x-12,y-2,z-12,x+12,y+19,z+12];
+  }else if(version>=15&&version<16&&b!==4&&roll<.64){
+   const s=columnSolid(x,z);let y=floorIn(s,LAVA+2,82,4);if(y<0)y=LAVA+5;y=Math.max(LAVA+3,Math.min(78,y));
+   p={type:'nether_hut',x,z,y,H:7};p.box=[x-9,y-2,z-8,x+9,y+11,z+8];
   }else{
-   const y0=46+Math.floor(R()*16),S=22,nodes=new Map(),edges=[],k=(i,j)=>i+','+j;nodes.set(k(0,0),{i:0,j:0,type:'cross'});
+   const y0=46+Math.floor(R()*16),S=22,nodes=new Map(),edges=[],k=(i,j)=>i+','+j;
+   nodes.set(k(0,0),{i:0,j:0,type:'cross'});
    const want=7+Math.floor(R()*6),D=[[1,0],[-1,0],[0,1],[0,-1]];
    for(let it=0;it<300&&nodes.size<want;it++){const list=[...nodes.values()],n=list[Math.floor(R()*list.length)],d=D[Math.floor(R()*4)],i=n.i+d[0],j=n.j+d[1];
     if(Math.abs(i)>3||Math.abs(j)>3)continue;const has=nodes.get(k(i,j));
@@ -1064,7 +1359,7 @@ function makeNether10(seed,B){
  function structuresNear(x0,z0,x1,z1){const out=[];for(let rz=Math.floor(z0/REG)-1;rz<=Math.floor(z1/REG)+1;rz++)for(let rx=Math.floor(x0/REG)-1;rx<=Math.floor(x1/REG)+1;rx++){const p=planRegion(rx,rz);if(p.box[0]<=x1&&p.box[3]>=x0&&p.box[2]<=z1&&p.box[5]>=z0)out.push(p);}return out;}
  function structureAt(x,y,z){
   for(const p of structuresNear(x,z,x,z)){const b=p.box;if(x<b[0]||x>b[3]||z<b[2]||z>b[5]||y<b[1]-4||y>b[4])continue;
-   if(p.type==='bastion')return 'bastion';
+   if(p.type==='bastion'||p.type==='nether_hut'||p.type==='nether_watchtower'||p.type==='soul_forge'||p.type==='piglin_prison')return p.type;
    for(const n of p.nodes)if(Math.abs(x-n.x)<=5&&Math.abs(z-n.z)<=5)return 'fortress';
    for(const e of p.edges){const xa=Math.min(e.a.x,e.b.x),xb=Math.max(e.a.x,e.b.x),za=Math.min(e.a.z,e.b.z),zb=Math.max(e.a.z,e.b.z);if(x>=xa-3&&x<=xb+3&&z>=za-3&&z<=zb+3)return 'fortress';}}
   return null;
@@ -1079,6 +1374,79 @@ function makeNether10(seed,B){
   const get=(x,y,z)=>inC(x,z)&&y>=0&&y<CH?d[I(x-ox,y,z-oz)]:-1;
   const pillar=(x,y,z,id)=>{if(!inC(x,z))return;for(let k=0;k<60&&y>1;k++,y--){const v=get(x,y,z);if(v!==0&&v!==B.lava&&k>0)break;set(x,y,z,id);}};
   for(const p of structuresNear(ox,oz,ox+15,oz+15)){
+   if(p.type==='nether_hut'){
+    const bx=p.x,bz=p.z,by=p.y,NB=B.nether_bricks,BS=B.blackstone,BA=B.basalt,F=B.nether_brick_fence;
+    for(let dz=-7;dz<=7;dz++)for(let dx=-8;dx<=8;dx++){const x=bx+dx,z=bz+dz;if(!inC(x,z))continue;
+     for(let yy=by-1,k=0;k<36&&yy>1;k++,yy--){const v=get(x,yy,z);if(v!==0&&v!==B.lava&&k>2)break;set(x,yy,z,k<2?BS:BA);}
+     set(x,by,z,BS);for(let y=by+1;y<=by+6;y++){const edge=Math.abs(dx)===8||Math.abs(dz)===7;let id=edge?NB:0;if(edge&&y===by+4&&Math.abs(dx)<7&&Math.abs(dz)<6)id=F;if(dx===0&&dz===7&&y<=by+3)id=0;set(x,y,z,id);}
+     if(by+7<CH)set(x,by+7,z,(Math.abs(dx)===8||Math.abs(dz)===7)?BS:NB);
+    }
+    for(const [dx,dz] of [[-7,-6],[7,-6],[-7,6],[7,6]])for(let y=by+1;y<=by+9;y++)set(bx+dx,y,bz+dz,BA);
+    set(bx,by+1,bz,B.soul_torch);set(bx-3,by+1,bz-2,B.chest+1);set(bx+3,by+1,bz-2,B.chest+1);set(bx,by+1,bz+3,B.magma_block);set(bx,by+2,bz+3,B.lava);continue;
+   }
+   if(p.type==='nether_watchtower'||p.type==='soul_forge'||p.type==='piglin_prison'){
+    const bx=p.x,bz=p.z,by=p.y,NB=B.nether_bricks,BS=B.blackstone,BA=B.basalt,F=B.nether_brick_fence,SO=B.soul_torch;
+    if(p.type==='nether_watchtower'){
+     // A 30-block lookout with a beacon cage and balconies on three levels.
+     for(let dz=-8;dz<=8;dz++)for(let dx=-8;dx<=8;dx++)if(inC(bx+dx,bz+dz)){
+      set(bx+dx,by,bz+dz,BS);
+      const edge=Math.abs(dx)===6||Math.abs(dz)===6,corner=Math.abs(dx)===6&&Math.abs(dz)===6;
+      for(let y=by+1;y<=by+29;y++){
+       let id=0;if(corner)id=BA;else if(edge)id=(y%7===0?NB:BS);
+       if(edge&&Math.abs(dx)+Math.abs(dz)===6&&y%6>=2&&y%6<=4)id=F;
+       set(bx+dx,y,bz+dz,id);
+      }
+      if(Math.abs(dx)===7||Math.abs(dz)===7)for(let y of [by+8,by+16,by+24])set(bx+dx,y,bz+dz,F);
+     }
+     for(const y of [by+8,by+16,by+24])for(let dx=-8;dx<=8;dx++)for(let dz=-8;dz<=8;dz++)if(Math.abs(dx)===8||Math.abs(dz)===8)set(bx+dx,y,bz+dz,NB);
+     for(let y=by+1;y<=by+29;y++)set(bx,y,bz, y%3===0?SO:NB);
+     for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)set(bx+dx,by+30,bz+dz,(Math.abs(dx)===2||Math.abs(dz)===2)?F:B.glowstone);
+     set(bx,by+1,bz,B.chest+1);
+    }else if(p.type==='soul_forge'){
+     // Broad forge hall, double smokestacks, lava crucible and a soul-lit roofline.
+     for(let dz=-15;dz<=15;dz++)for(let dx=-15;dx<=15;dx++){
+      if(!inC(bx+dx,bz+dz))continue;const m=Math.max(Math.abs(dx),Math.abs(dz));
+      set(bx+dx,by,bz+dz,m===15?BA:BS);
+      for(let y=by+1;y<=by+12;y++)set(bx+dx,y,bz+dz,m===12?NB:0);
+      if(m===12)for(let y=by+1;y<=by+12;y++)if((dx+dz)%5===0)set(bx+dx,y,bz+dz,F);
+      if(m===12&&((dx+dz)%4===0))set(bx+dx,by+13,bz+dz,NB);
+     }
+     for(let dx=-5;dx<=5;dx++)for(let dz=-5;dz<=5;dz++){
+      const m=Math.max(Math.abs(dx),Math.abs(dz));set(bx+dx,by+1,bz+dz,m===5?NB:BS);
+      if(m===5)for(let y=by+2;y<=by+10;y++)set(bx+dx,y,bz+dz,NB);
+     }
+     for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)set(bx+dx,by+2,bz+dz,dx===0&&dz===0?B.lava:B.magma_block);
+     for(const [dx,dz] of [[-9,-9],[9,-9],[-9,9],[9,9]]){
+      for(let y=by+1;y<=by+23;y++)set(bx+dx,y,bz+dz,BA);
+      for(let y=by+19;y<=by+23;y++)for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)if(Math.abs(a)===2||Math.abs(b)===2)set(bx+dx+a,y,bz+dz+b,NB);
+      set(bx+dx,by+24,bz+dz,SO);
+     }
+     set(bx,by+3,bz+7,B.chest+2);set(bx,by+3,bz-7,B.chest+1);set(bx,by+2,bz,B.spawner);
+    }else{
+     // Walled detention yard: four corner towers, barred cells and a central guard post.
+     for(let dz=-15;dz<=15;dz++)for(let dx=-15;dx<=15;dx++){
+      if(!inC(bx+dx,bz+dz))continue;const edge=Math.abs(dx)===15||Math.abs(dz)===15;
+      set(bx+dx,by,bz+dz,BS);
+      if(edge)for(let y=by+1;y<=by+8;y++)set(bx+dx,y,bz+dz,(y===by+1||y===by+8)?NB:F);
+     }
+     for(const [tx,tz] of [[-12,-12],[12,-12],[-12,12],[12,12]]){
+      for(let y=by+1;y<=by+15;y++)for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)set(bx+tx+dx,y,bz+tz+dz,(Math.abs(dx)===2||Math.abs(dz)===2)?(y%4===0?NB:BA):0);
+      for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)if(Math.abs(dx)===3||Math.abs(dz)===3)set(bx+tx+dx,by+16,bz+tz+dz,F);
+      set(bx+tx,by+15,bz+tz,SO);
+     }
+     for(let cell=-1;cell<=1;cell++){
+      const cx=bx+cell*8,cz=bz-2;
+      for(let dx=-3;dx<=3;dx++)for(let dz=-4;dz<=4;dz++){
+       const edge=Math.abs(dx)===3||Math.abs(dz)===4;
+       for(let y=by+1;y<=by+6;y++)set(cx+dx,y,cz+dz,edge?(y===by+1||y===by+6?NB:F):0);
+      }
+      set(cx,by+1,cz+3,B.chest+1);
+     }
+     for(let dx=-4;dx<=4;dx++)for(let dz=-3;dz<=3;dz++)for(let y=by+1;y<=by+7;y++)set(bx+dx,y,bz+dz,(Math.abs(dx)===4||Math.abs(dz)===3||y===by+7)?NB:0);
+     set(bx,by+1,bz,SO);set(bx,by+1,bz+2,B.spawner);
+    }
+    continue;
+   }
    if(p.type==='fortress'){
     const y0=p.y,NB=B.nether_bricks,F=B.nether_brick_fence;
     for(const n of p.nodes){if(n.x+5<ox||n.x-5>ox+15||n.z+5<oz||n.z-5>oz+15)continue;
@@ -1512,7 +1880,7 @@ if (typeof root.importScripts === 'function') {
   root.onmessage = (event) => {
     const message = event.data;
     if (message.type === 'init') {
-      gen = makeGen(message.seed, message.B, message.version || 1, message.dimension || 'overworld');
+      gen = makeGen(message.seed, message.B, message.version || 1, message.dimension || 'overworld', message.features || {});
       return;
     }
     if (message.type === 'gen' && gen) {

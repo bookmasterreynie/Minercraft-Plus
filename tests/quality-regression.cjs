@@ -11,7 +11,7 @@ const expectedScripts=[
  'js/00-foundation.js','js/assets/01-procedural-textures.js','js/assets/02-item-art.js','js/worldgen.js',
  'js/01-world-core.js','js/02-rendering-streaming.js','js/03-player-interaction.js','js/04-world-systems.js',
  'js/05-interface.js','js/06-simulation-entities.js','js/07-world-content.js','js/08-feature-expansions.js',
- 'js/09-engine-accessibility.js','js/assets/03-external-textures.js','js/assets/04-full-visual-textures.js','js/10-boot-multiplayer.js','js/devtools/texture-export.js'
+ 'js/09-engine-accessibility.js','js/13-life-rails-food-and-art.js','js/assets/03-external-textures.js','js/assets/04-full-visual-textures.js','js/10-boot-multiplayer.js','js/11-world-improvements.js','js/12-deepdark-redstone-commands.js','js/devtools/texture-export.js'
 ];
 assert.deepEqual(declaredScripts,expectedScripts,'entrypoint script order changed');
 const stylesheets=[...htmlSource.matchAll(/<link[^>]+href="([^"]+\.css)"/g)].map(m=>m[1]);
@@ -85,7 +85,7 @@ const {B,BLOCKS,ITEMS}=context.registry;
 const legacy=BLOCKS.slice(0,256);assert.equal(legacy.length,256);assert(legacy.every((b,i)=>b&&b.id===i));
 assert.equal(digest(JSON.stringify(legacy.map(b=>[b.id,b.name]))),LEGACY.registry,'saved block IDs/names changed');
 for(let i=256;i<512;i++)assert(!BLOCKS[i],'block ids 256-511 are reserved for items');
-assert(BLOCKS.length<=1024);for(let i=512;i<BLOCKS.length;i++)assert(BLOCKS[i]&&BLOCKS[i].id===i,'extended block ids must be contiguous');
+assert(BLOCKS.length<=1404,'block registry exceeded its reserved range');for(let i=512;i<1024;i++)assert(BLOCKS[i]&&BLOCKS[i].id===i,'extended block ids 512-1023 must be contiguous');for(const id of [1400,1401,1402,1403])assert(BLOCKS[id]&&BLOCKS[id].id===id,'reserved rail block ID is missing or changed');for(let i=1024;i<1400;i++)assert(!BLOCKS[i],'reserved high item range must not be used by blocks');
 assert.equal(digest(JSON.stringify(BLOCKS.slice(512,909).map(b=>[b.id,b.name]))),'f245d780f7538ab90f3f79e6525d6564e5399178ea04a32f79943ea23f672805','extended block IDs/names changed');
 // Uranium update appended 909-912 (ores, raw block, enrichment table).
 assert.equal(digest(JSON.stringify(BLOCKS.slice(512,913).map(b=>[b.id,b.name]))),'0b585e8c976fd2357e46b634a0dcbab7fa928e2c98aedd8fdbdc89c75beb548a','uranium block IDs/names changed');
@@ -264,12 +264,70 @@ for(const seed of [42,-98765]){
  for(let cz=-10;cz<10;cz+=2)for(let cx=-10;cx<10;cx+=2){if(near(cx*16+8,cz*16+8))continue;const a=g13.genChunk(cx,cz),b=g14.genChunk(cx,cz);
   for(let i=0;i<a.length;i++)if(a[i]!==b[i]){if(OCEAN.has(b[i]))plants++;else if(![B.bell,B.lectern,B.anvil].includes(b[i]))other++;}}
  if(process.env.DEBUG_GEN)console.log({plants,other});assert(plants>500,'generator 14 ocean life missing');assert(other<200,'generator 14 changed more than ocean life away from its structures: '+other);}
+// Generator 16 adds the large keep/sky-bridge Overworld landmarks and three new Nether complexes.
+{
+ const g16=make(42,B,16),types=['mountain_keep','sky_bridge'];
+ for(const type of types){const st=g16.nearestStructure(0,0,type);assert(st,`generator 16 ${type} plan missing`);assert.equal(g16.structureAt(st.x,st.y+1,st.z),type,`generator 16 ${type} structure lookup missing`);}
+ const n16=make(42,B,16,'nether');
+ for(const type of ['nether_watchtower','soul_forge','piglin_prison']){const st=n16.nearestStructure(0,0,type);assert(st,`Nether generator 16 ${type} plan missing`);assert.equal(n16.structureAt(st.x,st.y+1,st.z),type,`Nether generator 16 ${type} structure lookup missing`);}
+ assert(/nether_watchtower:\[\['piglin_brute'/.test(source)&&/soul_forge:\[\['blaze'/.test(source)&&/piglin_prison:\[\['piglin_brute'/.test(source),'new Nether structures need matching spawn tables');
+}
+// Generator 17 adds deterministic Ancient Cities only when the Deep Dark option is enabled.
+{
+ const v17=make(42,B,17,'overworld',{deepDark:true,atomicAge:true}),off=make(42,B,17,'overworld',{deepDark:false,atomicAge:true});
+ const city=v17.nearestStructure(0,0,'ancient_city');assert(city,'generator 17 Ancient City plan missing');
+ assert.equal(v17.structureAt(city.x,city.y+1,city.z),'ancient_city','Ancient City structure lookup missing');
+ const d=v17.genChunk(city.x>>4,city.z>>4),again=make(42,B,17,'overworld',{deepDark:true,atomicAge:true});
+ assert.equal(digest(d),digest(again.genChunk(city.x>>4,city.z>>4)),'Ancient City generation must be deterministic');
+ assert.equal(off.nearestStructure(0,0,'ancient_city'),null,'Deep Dark OFF must disable Ancient City discovery');
+ assert.equal(JSON.stringify(off.nearestStructure(0,0,'silo')),JSON.stringify(v17.nearestStructure(0,0,'silo')),'Deep Dark OFF must not change silo coordinates');
+ assert.equal(make(42,B,17,'overworld',{atomicAge:false}).nearestStructure(0,0,'silo'),null,'Atomic Age OFF must disable silo discovery');
+}
+// Deep Dark, feature selector, commands, and redstone runtime wiring.
+{
+ const deep=fs.readFileSync(path.join(root,'js/12-deepdark-redstone-commands.js'),'utf8');
+ const foundation=fs.readFileSync(path.join(root,'js/00-foundation.js'),'utf8');
+ assert(htmlSource.includes('id="bFeatures"')&&htmlSource.includes('id="features"'),'main-menu feature selector is missing');
+ for(const id of ['tFeatureAtomic','tFeatureDeepDark','tFeatureRedstone'])assert(htmlSource.includes(`id="${id}"`),`feature toggle ${id} missing`);
+ for(const name of ['sculk','sculk_sensor','sculk_shrieker','sculk_catalyst','reinforced_deepslate','ancient_city_bricks','comparator','observer','dropper','daylight_detector','tripwire_hook'])assert(Number.isInteger(B[name]),`block ${name} missing`);
+ assert(BLOCKS.length<=1404&&[1400,1401,1402,1403].every(id=>BLOCKS[id]&&BLOCKS[id].id===id),'sparse rail IDs must remain in their reserved block range');
+ assert(/MOB_DEFS\.warden=/.test(deep)&&/MOB_SPECS\.warden=/.test(deep),'Warden definition/model is missing');
+ assert(/function emitVibration\(/.test(deep)&&/world\.sculkWarnings>=4/.test(deep)&&/tryWarden\(/.test(deep),'sculk sensors/shriekers must awaken a Warden');
+ for(const cmd of ['/setblock','/fill','/clone','/clear','/summon','/effect','/xp','/gamerule','/locate','/teleport','/setworldspawn','/execute','/say','/particle','/enchant','/damage','/playsound','/title'])assert(deep.includes(`['${cmd}'`)||deep.includes(`cmd==='${cmd}'`)||deep.includes(`cmd==='/experience'`),`command ${cmd} missing`);
+ assert(/powerAt=function[\s\S]*B\.daylight_detector[\s\S]*B\.comparator[\s\S]*B\.observer/.test(deep),'expanded redstone power sources/devices missing');
+ assert(/id===B\.dropper[\s\S]*spawnItem\(st\.id,1/.test(deep),'dropper must dispense one item on a rising edge');
+ assert(/observerUntil\.set/.test(deep)&&/deviceOutput\.set\(k,\{power:15,until:entityClock\.tick\+4\}\)/.test(deep),'observer block-change pulse missing');
+ assert(/rules\[key\]=value==='true'/.test(deep)&&/keepInventory/.test(deep),'world rule mutation missing');
+}
+// Texture-independent feature regressions: script order, unique disc IDs, bed state persistence, and Ender water behavior.
+{
+ const improvements=fs.readFileSync(path.join(root,'js/11-world-improvements.js'),'utf8');
+ for(const id of [1072,1073,1074,1075])assert(improvements.includes(`${id}:{name:`),`music disc ${id} missing`);
+ assert(!improvements.includes('1071:{name:'),'music disc ID collides with Elder Dragon spawn item');
+ assert(/shapeless\(\[B\.diamond,B\.glowstone_dust,B\.paper\],1072\)/.test(improvements),'music discs need survival recipes');
+ assert(/e\.tpT=\(e\.tpT\?\?2\)-dt/.test(improvements),'Enderman water response must advance teleport cooldown');
+ assert(/if\(inWater\|\|rain\)[\s\S]*hurtMob\(e,2\)/.test(improvements),'Endermen should take damage in water/rain');
+ assert(/gen\.tesseractGates[\s\S]*setTesseractPhase\(gate\.phase,true\)/.test(improvements),'Tesseract time gates must physically switch time phases');
+ assert(/r<rs\*2\.3&&world\.dimension!=='tesseract'[\s\S]*switchDimension\('tesseract'/.test(accessibilitySource),'Singularity must transport the player into the Tesseract');
+ assert(/tesseractPhase[\s\S]*\[8,18,-17,3\]/.test(fs.readFileSync(path.join(root,'js/03-player-interaction.js'),'utf8')),'Tesseract time slices must alter gravity');
+ assert(/bedPoseAt[\s\S]*return \{x:hx\+\.5[\s\S]*whole:true/.test(fs.readFileSync(path.join(root,'js/07-world-content.js'),'utf8')),'villager bed pose must resolve a complete two-block bed');
+ assert(/world\.setBlock=function[\s\S]*wakeVillager\(e,true\)/.test(improvements),'breaking either bed half must wake sleepers immediately');
+ assert(/e\.model\.g\.rotation\.set\(-Math\.PI\/2/.test(fs.readFileSync(path.join(root,'js/07-world-content.js'),'utf8')),'sleeping villagers need a horizontal lying-down pose');
+ assert(/e\._collar\.visible=!!e\.tamed/.test(improvements)&&/n\.leg0\.rotation\.x=-\.58/.test(improvements),'tamed wolves need visible collars and a sitting pose');
+ assert(/DRAGON_INTRO=8\.8/.test(improvements)&&/TorusGeometry/.test(improvements),'Elder Dragon needs a dimensional-rift entrance');
+ assert(/J\.parts\.push/.test(improvements)&&/core_housing/.test(improvements),'Juggernaut model needs reinforced visual details');
+ assert(/MUSIC_TRACKS\s*=/.test(improvements)&&/function scheduleJukebox/.test(improvements)&&/MUSIC_TRACKS\[heldId\]/.test(improvements),'jukebox discs need playback and insertion handling');
+ assert(/sleeping:!!e\.sleeping,campGuard:e\.campGuard/.test(entitiesSource),'sleeping villagers and prison guards must persist in saves');
+ const foundation=fs.readFileSync(path.join(root,'js/00-foundation.js'),'utf8');
+ assert(/defBlock\(1,'grass',\{label:'Grass Block'/.test(foundation)&&/defBlock\(37,'grass_taiga',\{label:'Taiga Grass Block'/.test(foundation),'duplicate grass labels must be distinguishable');
+ assert(/p\.endVoidT>=1\.05&&gameState!=='dead'[\s\S]{0,40}die\('void'\)/.test(fs.readFileSync(path.join(root,'js/03-player-interaction.js'),'utf8')),'End void must kill after a sustained fall');
+}
 // Legacy metadata must retain generator and equipment, including offhand enchants.
 vm.runInContext(source.slice(source.indexOf('function migrateMeta('),source.indexOf('function mobRecord('))+';globalThis.migrate=migrateMeta;',context);
 const equipment=[315,1,123,{fortune:2}],old={v:12,generator:2,inv:[equipment],offhand:[384,1,200,null],p:{x:1,y:70,z:2}};
-const migrated=context.migrate(old);assert.equal(migrated.v,22);assert.equal(JSON.stringify([migrated.realm,migrated.realmGen]),'[{},1]','v22 adds the Outer Realm record');assert.equal(migrated.endGen,2,'unvisited End gets generator 2');assert.equal(context.migrate({v:20,generator:14,endBoss:{defeated:true},p:{}}).endGen,1,'a fought-over End keeps generator 1');assert.equal(context.migrate({v:20,generator:14,dimension:'end',p:{}}).endGen,1);assert.equal(JSON.stringify([migrated.decor,migrated.hardcore]),'[{},false]');assert.equal(JSON.stringify([migrated.blasts,migrated.bombs,migrated.rads]),'[[],[],0]');assert.equal(JSON.stringify([migrated.graves,migrated.waypoints,migrated.villages]),'[[],{},{}]');assert.equal(migrated.netherGen,10);assert.equal(context.migrate({v:16,generator:4,dimensions:{nether:{}},p:{}}).netherGen,4);assert.equal(migrated.dayLock,false);assert.equal(migrated.generator,2);assert.deepEqual(migrated.inv[0],equipment);assert.equal(migrated.offhand[2],200);
-assert.equal(context.migrate({v:15,generator:8,p:{}}).generator,8);assert.equal(context.migrate({v:15,generator:9,p:{}}).generator,9);
-assert.equal(context.migrate({v:1,p:{}}).generator,1);assert.equal(context.migrate({v:12,p:{}}).generator,2);
+const migrated=context.migrate(old);assert.equal(migrated.v,27);assert.equal(JSON.stringify([migrated.realm,migrated.realmGen]),'[{},1]','v22 adds the Outer Realm record');assert.equal(migrated.endGen,2,'unvisited End gets generator 2');assert.equal(context.migrate({v:20,generator:14,endBoss:{defeated:true},p:{}}).endGen,1,'a fought-over End keeps generator 1');assert.equal(context.migrate({v:20,generator:14,dimension:'end',p:{}}).endGen,1);assert.equal(JSON.stringify([migrated.decor,migrated.hardcore]),'[{},false]');assert.equal(JSON.stringify([migrated.blasts,migrated.bombs,migrated.rads]),'[[],[],0]');assert.equal(JSON.stringify([migrated.graves,migrated.waypoints,migrated.villages]),'[[],{},{}]');assert.equal(migrated.netherGen,16);assert.equal(context.migrate({v:16,generator:4,dimensions:{nether:{}},p:{}}).netherGen,16);assert.equal(migrated.dayLock,false);assert.equal(migrated.generator,18);assert.deepEqual(migrated.inv[0],equipment);assert.equal(migrated.offhand[2],200);
+assert.equal(context.migrate({v:15,generator:8,p:{}}).generator,18);assert.equal(context.migrate({v:15,generator:9,p:{}}).generator,18);
+assert.equal(context.migrate({v:1,p:{}}).generator,18);assert.equal(context.migrate({v:12,p:{}}).generator,18);
 // The End: generator 1 stays byte-identical for Ends already built; generator 2 (the Shattered Halo) keeps the progression hooks.
 {const END1=[[0,0,"4064d8e39d74feacbc7abf0fd770ccd8b2e5df2d8459e6dd85c7bed844d702fe"],[-2,1,"dfcbc66759a25c54ac045f6b179d635542e3b9ccbd9e0e16fdc47acf122b5b74"],[6,0,"7c927d13a56c9a9eb05c346304bd9dd9c22428b3d648c76f94e90cdffa5462b9"],[2,-3,"33677b5a67084162b090dbcce80071e787029de0cb0644394ff21b1821264613"],[15,4,"c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479"]];
  for(const [x,z,h] of END1)assert.equal(digest(make(12345,B,1,'end').genChunk(x,z)),h,`End generator 1 chunk ${x},${z}`);

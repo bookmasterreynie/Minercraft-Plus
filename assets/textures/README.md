@@ -21,7 +21,9 @@ before export. Extract it into the project with:
 py tools\texture-pipeline\minercraft_texture_pipeline.py extract-export --archive minercraft-full-texture-export.zip --out assets\texture-export
 ```
 
-Edit atlas-backed PNGs under `assets/texture-export/atlas-source/`. The
-`standalone/`, `data-textures/`, and `ui/` folders provide additional extracted
-artwork; those categories are not automatically hot-swapped by the current
-runtime atlas override loader.
+Edit atlas-backed PNGs under `assets/texture-export/atlas-source/` and run the
+Python `build` command to make a compact override pack. The runtime also loads
+compatible non-atlas tiles, mob/player CanvasTextures, initialized DataTextures,
+GUI images, and cached item icons directly from the extracted export at startup.
+If a texture is missing or incompatible, the game's procedural/runtime fallback
+remains active.

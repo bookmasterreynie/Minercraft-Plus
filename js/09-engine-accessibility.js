@@ -356,8 +356,8 @@ function bhTick(ev,dt,host,here){
     player.kbx=_cxW.x*k;player.kbz=_cxW.z*k;
     if(lf>0&&!player.flying){player.vel.y+=28*lf*dt+(_cxW.y*k-player.vel.y)*Math.min(1,dt*2.5)*lf;player.onGround=false;}
     boomFx.trauma=Math.max(boomFx.trauma,(1-u)*(1-u)*1.1*cxRM());
-    if(!cr){if(r<rs*7){ev.hurtT=(ev.hurtT||0)-dt;if(ev.hurtT<=0){ev.hurtT=.5;damage(r<rs*4?4:2,'singularity');}}
-     if(r<rs*2.3&&player.health>0){player.health=0;die('singularity');}}}}
+    if(!cr&&r<rs*7){ev.hurtT=(ev.hurtT||0)-dt;if(ev.hurtT<=0){ev.hurtT=.5;damage(r<rs*4?4:2,'singularity');}}
+    if(r<rs*2.3&&world.dimension!=='tesseract'&&!ev.tesseractTaken){if(switchDimension('tesseract',null,'tesseract')){ev.tesseractTaken=true;toast('The singularity folds space. You have entered the Tesseract.');}}}}
   // over water it can't eat, it draws the sea up in spray (drawn by everyone)
   ev.sprayA=(ev.sprayA||0)+dt*24*form;while(ev.sprayA>=1){ev.sprayA--;const a=Math.random()*6.283,r=Rp*.55*Math.sqrt(Math.random()),x=Math.floor(ev.x+Math.cos(a)*r),z=Math.floor(ev.z+Math.sin(a)*r);
    let y=Math.min(CH-1,Math.floor(ev.y-rs*2.5));while(y>0&&world.getBlock(x,y,z)===0)y--;if(y<=0||BLOCKS[world.getBlock(x,y,z)]?.fluid!=='water')continue;

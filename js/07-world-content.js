@@ -1086,7 +1086,7 @@ const NETHER_SPAWNS=[ // [kind, weight, group min, group max]
  [['skeleton',40,1,2],['ember_kite',25,1,1]],                                                              // soul sand valley
  [['magma_cube',60,1,3],['ember_kite',15,1,1]],                                                            // basalt deltas
 ];
-const STRUCTURE_SPAWNS={fortress:[['blaze',30,1,2],['wither_skeleton',40,1,2],['magma_cube',8,1,1],['zombified_piglin',12,1,2]],bastion:[['piglin',70,2,4],['piglin_brute',14,1,1],['hoglin',10,1,2]]};
+const STRUCTURE_SPAWNS={fortress:[['blaze',30,1,2],['wither_skeleton',40,1,2],['magma_cube',8,1,1],['zombified_piglin',12,1,2]],bastion:[['piglin',70,2,4],['piglin_brute',14,1,1],['hoglin',10,1,2]],nether_hut:[['piglin',34,1,2],['zombified_piglin',28,1,2],['magma_cube',16,1,1],['ember_kite',8,1,1]],nether_watchtower:[['piglin_brute',32,1,2],['piglin',28,1,2],['ember_kite',18,1,1]],soul_forge:[['blaze',42,1,2],['wither_skeleton',30,1,2],['magma_cube',24,1,2]],piglin_prison:[['piglin_brute',45,1,2],['piglin',35,1,2],['zombified_piglin',20,1,2]]};
 const SPAWN_CAPS={ember_kite:2,blaze:5,piglin_brute:3,hoglin:5,wither_skeleton:5};
 function pickSpawn(list){const tot=list.reduce((a,b)=>a+b[1],0);if(tot<=0)return null;let r=Math.random()*tot;for(const s of list)if((r-=s[1])<0)return s;return list[0];}
 function netherFloor(x,yTop,yBot,space=2){for(let y=yTop;y>=yBot;y--){if(y<2||y>=CH-3)continue;const f=world.getBlock(x.x,y-1,x.z);if(!BLOCKS[f]?.solid||BLOCKS[f]?.fluid||f===B.bedrock||f===B.magma_block)continue;let ok=true;for(let k=0;k<space;k++){const v=world.getBlock(x.x,y+k,x.z);if(v!==0&&!(BLOCKS[v]?.plant&&k===0)){ok=false;break;}}if(ok)return y;}return -1;}
@@ -1909,11 +1909,16 @@ function nearBlock(x,y,z,r,test,ry=2){let best=null,bd=1e9;for(let dy=-ry;dy<=ry
 // Beds: foot ids B.bed..+3 and head ids B.bed_head..+3 by facing; SHAPE_DIR[facing] points from the foot to the head.
 // bedPoseAt finds the bed at/next to a cell and returns where a sleeper lies: feet at the foot end, head on the pillow.
 function bedPoseAt(x,y,z){
- for(const [dx,dz] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const bx=x+dx,bz=z+dz,id=world.getBlock(bx,y,bz);if(!(id>=B.bed&&id<B.bed+8))continue;
-  const head=id>=B.bed_head,f=BLOCKS[id].facing,u=SHAPE_DIR[f],hx=head?bx:bx+u[0],hz=head?bz:bz+u[1],fid=world.getBlock(hx-u[0],y,hz-u[1]),hid=world.getBlock(hx,y,hz);
-  if(!(hid>=B.bed_head&&hid<B.bed_head+4))return null;const L=MOB_DEFS.villager.h*.9;   // model height (spec scale .9)
-  return {x:hx+.5+u[0]*.32-u[0]*L,z:hz+.5+u[1]*.32-u[1]*L,y:y+.5625+.16,yaw:Math.atan2(-u[0],-u[1]),whole:fid>=B.bed&&fid<B.bed+4};}
- return null;}
+ // Accept either block of the pair, normalize it to the foot, then validate the matching head.
+ let id=world.getBlock(x,y,z),f=BLOCKS[id]?.facing,fx=x,fz=z;
+ if(id>=B.bed_head&&id<B.bed_head+4){const u=SHAPE_DIR[f];if(!u)return null;fx=x-u[0];fz=z-u[1];id=world.getBlock(fx,y,fz);}
+ if(!(id>=B.bed&&id<B.bed+4))return null;
+ f=BLOCKS[id].facing;const u=SHAPE_DIR[f];if(!u)return null;
+ const hx=fx+u[0],hz=fz+u[1],hid=world.getBlock(hx,y,hz);
+ if(!(hid>=B.bed_head&&hid<B.bed_head+4)||BLOCKS[hid]?.facing!==f)return null;
+ const L=MOB_DEFS.villager.h*.9;
+ return {x:hx+.5+u[0]*.32-u[0]*L,z:hz+.5+u[1]*.32-u[1]*L,y:y+.5625+.16,yaw:Math.atan2(-u[0],-u[1]),whole:true,footX:fx,footZ:fz,headX:hx,headZ:hz};
+}
 // wake up: stand beside the bed (or where it was), drop the pose, and forget a bed that is gone
 function wakeVillager(e,lost){if(!e.sleeping&&!lost)return;e.sleeping=false;e.bedPose=null;e.wakeT=8;const p=e.pos;
  if(lost){e.home=null;}const fx=Math.floor(p.x),fy=Math.floor(p.y),fz=Math.floor(p.z);
@@ -1945,7 +1950,7 @@ e.wakeT=Math.max(0,(e.wakeT||0)-dt);
   if(e.vT<=0){e.vT=2+Math.random()*3;e.yaw+=(Math.random()-.5)*2;e.moving=Math.random()<.3;}return e.moving?MOB_DEFS.villager.speed*.4:0;}
  return navYaw(e,goal[0]+.5,goal[1],goal[2]+.5)?MOB_DEFS.villager.speed:0;
 }
-function isBedAt(h){const id=world.getBlock(h[0],h[1],h[2]);return id>=B.bed&&id<B.bed+8&&!!bedPoseAt(h[0],h[1],h[2])?.whole;}   // both halves, or it isn't a bed
+function isBedAt(h){const b=bedPoseAt(h[0],h[1],h[2]);return !!b?.whole&&b.footX===h[0]&&b.footZ===h[2];}   // both halves, or it isn't a bed
 function groundY(x,z){for(let y=Math.min(CH-2,110);y>2;y--){const id=world.getBlock(x,y,z);if(id<0)return -1;const b=BLOCKS[id];if(id&&b.solid&&!LEAVES.has(id)&&!b.name.endsWith('_log'))return y+1;if(b?.fluid)return -1;}return -1;}
 // Farmers harvest ripe crops in the village's own fields (never other farms) and replant them.
 function tendCrops(e,vil){
@@ -1962,9 +1967,9 @@ function villageAlarm(e,threat){
 // sleeping villagers lie down in bed
 // (on guests the pose comes from the bed under the synced position; the host's flag 256 says it's asleep)
 {const _ue=updateEntities;updateEntities=function(dt){_ue(dt);for(const e of entities){if(e.kind!=='villager'||!e.sleeping||e.dead)continue;
-  const g=e.model.g.position;if(!e.bedPose||entityClock.tick%20===0)e.bedPose=bedPoseAt(Math.floor(g.x),Math.floor(g.y+.3),Math.floor(g.z))||bedPoseAt(Math.floor(g.x),Math.floor(g.y-.3),Math.floor(g.z));
-  const b=e.bedPose;if(!b){if(net.role!=='client')wakeVillager(e,true);continue;}   // bed gone: wake (guests just draw it standing until the host says so)
-  g.set(b.x,b.y,b.z);e.model.g.rotation.set(-Math.PI/2,b.yaw,0,'YXZ');e.model.head.rotation.set(0,0,0);}};}
+  const b=e.home&&bedPoseAt(e.home[0],e.home[1],e.home[2]);
+  if(!b){if(net.role!=='client')wakeVillager(e,true);else{e.sleeping=false;e.bedPose=null;e.model.g.rotation.set(0,e.yaw,0);}continue;}
+  e.bedPose=b;e.model.g.position.set(b.x,b.y,b.z);e.model.g.rotation.set(-Math.PI/2,b.yaw,0,'YXZ');e.model.head.rotation.set(0,0,0);if(e.model.nodes.arms)e.model.nodes.arms.rotation.set(-1.1,0,0);for(const l of e.model.limbs||[])l.node.rotation[l.axis]=l.base;}};}
 
 /* ---- growth ---- */
 const VPIECES=[['house',.4],['farm',.22],['bighouse',.12],['pen',.1],['lamp',.16]];

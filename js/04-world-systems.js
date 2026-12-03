@@ -10,7 +10,7 @@ const store = {
   del(k){ try{ localStorage.removeItem(k); }catch(e){} },
   keys(){ try{ return Object.keys(localStorage); }catch(e){ return []; } },
 };
-world.persist = false;world.genVersion=14;world.netherGen=12;world.endGen=2; world.containers = new Map(); world.name='World';
+world.persist = false;world.genVersion=18;world.netherGen=16;world.endGen=2; world.containers = new Map(); world.name='World';
 function loadChunkEdits(cx,cz){
   const k=ckey(cx,cz); if(world.edits.has(k)) return world.edits.get(k);
   if(!world.persist) return null;
@@ -24,9 +24,9 @@ const WORLDS_KEY='bc.worlds', LAST_SLOT_KEY='bc.lastSlot';
 let worldSlot='';
 const slotBase=(slot=worldSlot)=>slot?'bc.w'+slot+'.':'bc.';
 function saveKey(slot=worldSlot){ return slotBase(slot)+'world'; }
-const DIMENSIONS=['overworld','nether','end','groundzero','outerend'];
-function chunkPrefixFor(dim,slot=worldSlot){ return slotBase(slot)+(dim==='nether'?'n.c.':dim==='end'?'e.c.':dim==='groundzero'?'g.c.':dim==='outerend'?'o.c.':'c.'); }
-function isSlotChunkKey(k,slot=worldSlot){ const b=slotBase(slot); if(!k.startsWith(b)) return false; return /^(?:n\.|e\.|g\.)?c\.-?\d+,-?\d+$/.test(k.slice(b.length)); }
+const DIMENSIONS=['overworld','nether','end','groundzero','outerend','tesseract'];
+function chunkPrefixFor(dim,slot=worldSlot){ const phase=((world.tesseractPhase||0)%4+4)%4;return slotBase(slot)+(dim==='nether'?'n.c.':dim==='end'?'e.c.':dim==='groundzero'?'g.c.':dim==='outerend'?'o.c.':dim==='tesseract'?(phase===0?'t.c.':'t'+phase+'.c.'):'c.'); }
+function isSlotChunkKey(k,slot=worldSlot){ const b=slotBase(slot); if(!k.startsWith(b)) return false; return /^(?:(?:n|e|g|o|t(?:[1-3])?)\.)?c\.-?\d+,-?\d+$/.test(k.slice(b.length)); }
 function slotKeys(slot){ const b=slotBase(slot); return store.keys().filter(k=>k===saveKey(slot)||k===b+'backup'||isSlotChunkKey(k,slot)); }
 function readMeta(slot=worldSlot){ try{ const r=store.get(saveKey(slot)); return r?migrateMeta(JSON.parse(r)):null; }catch(e){ return null; } }
 function wipeSave(slot=worldSlot){ for(const k of slotKeys(slot)) store.del(k); }
@@ -52,7 +52,7 @@ function saveWorld(){
   }
   if(ok) world.dirtyEdits.clear();
   const containers=[]; for(const [k,c] of world.containers) containers.push([k,{t:c.type,s:c.slots.map(st=>packStack(st)),b:c.burn||0,bm:c.burnMax||0,c:c.cook||0,p:!!c.powered,o:c.owner||undefined,x:c.xp||undefined}]);
-  const meta = { v:22, realm:world.realm||normRealm(), realmGen:world.realmGen||1, decor:world.decor||{}, ocean:world.ocean||{}, blasts:world.blasts||[], bombs:atomicBombsSave(), rads:+(player.rads||0).toFixed(2), atomic:atomicSave(), graves:world.graves||[], waypoints:world.waypoints||{}, villages:world.villages||{}, netherGen:world.netherGen||world.genVersion, endGen:world.endGen||1, dayLock:!!world.dayLock, endPortals:world.endPortals||[], endBoss:world.endBoss||{defeated:false}, pendingItems:[...craftGrid2,...craftGrid3,cursor].filter(Boolean).map(packStack), portalLinks:world.portalLinks||[],offhand:packStack(offhand[0]),pistons:[...pistonSticky],plantAges:[...world.plantAges], stats:worldStats,deathCause:world.deathCause||'', dimension:world.dimension||'overworld',dimensions:world.dimensionStates||{}, effects:player.effects||{}, advancements:[...advancements], tnt:primedTNT.map(e=>[e.pos.x,e.pos.y,e.pos.z,e.fuse]), days:dayCount,weather:{type:weather.type,remaining:weather.remaining}, generator:world.genVersion||2, mp:world.mp||undefined, signs:[...signTexts], armor:armorSlots.map(packStack), xpOrbs:xpOrbs.map(e=>[e.value,e.pos.x,e.pos.y,e.pos.z]), mobs:saveMobs(), mobChunks:[...mobChunks], name:world.name, seed:world.seed, mode:player.mode, hardcore:!!world.hardcore, time:dayTime, spawn:world.spawn,
+  const meta = { v:27, minecarts:world.minecartRecords||[], notePitches:world.notePitches||{}, features:world.features||{atomicAge:true,deepDark:true,redstone:true}, sculkWarnings:world.sculkWarnings||0, rules:world.rules||{doDaylightCycle:true,doMobSpawning:true,keepInventory:false}, realm:world.realm||normRealm(), realmGen:world.realmGen||1, decor:world.decor||{}, ocean:world.ocean||{}, blasts:world.blasts||[], bombs:atomicBombsSave(), rads:+(player.rads||0).toFixed(2), atomic:atomicSave(), graves:world.graves||[], waypoints:world.waypoints||{}, villages:world.villages||{}, netherGen:world.netherGen||world.genVersion, endGen:world.endGen||1, dayLock:!!world.dayLock, endPortals:world.endPortals||[], endBoss:world.endBoss||{defeated:false}, pendingItems:[...craftGrid2,...craftGrid3,cursor].filter(Boolean).map(packStack), portalLinks:world.portalLinks||[],offhand:packStack(offhand[0]),pistons:[...pistonSticky],plantAges:[...world.plantAges], stats:worldStats,deathCause:world.deathCause||'', dimension:world.dimension||'overworld',dimensions:world.dimensionStates||{},tesseractPhase:world.tesseractPhase||0,tesseractClock:world.tesseractClock||0, effects:player.effects||{}, advancements:[...advancements], tnt:primedTNT.map(e=>[e.pos.x,e.pos.y,e.pos.z,e.fuse]), days:dayCount,weather:{type:weather.type,remaining:weather.remaining}, generator:world.genVersion||2, mp:world.mp||undefined, signs:[...signTexts], armor:armorSlots.map(packStack), xpOrbs:xpOrbs.map(e=>[e.value,e.pos.x,e.pos.y,e.pos.z]), mobs:saveMobs(), mobChunks:[...mobChunks], name:world.name, seed:world.seed, mode:player.mode, hardcore:!!world.hardcore, time:dayTime, spawn:world.spawn,
     p:{ x:+player.pos.x.toFixed(4), y:+player.pos.y.toFixed(4), z:+player.pos.z.toFixed(4), yaw:+player.yaw.toFixed(3), pitch:+player.pitch.toFixed(3),
         fire:player.fire||0, hp:player.health, food:player.food, sat:player.sat, xp:player.xp, fly:player.flying },
     inv: inv.slots.map(st=>packStack(st)), sel:inv.sel, containers,

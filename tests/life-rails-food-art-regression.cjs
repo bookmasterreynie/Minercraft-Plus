@@ -1,0 +1,70 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const root=path.join(__dirname,'..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const html=read('index.html');
+const script=read('js/13-life-rails-food-and-art.js');
+const foundation=read('js/00-foundation.js');
+const worldgen=read('js/worldgen.js');
+assert(html.includes('js/13-life-rails-food-and-art.js'),'new systems script not loaded by entrypoint');
+assert(script.includes('const foods=['),'food registry is missing');
+const foodsBlock=script.split('const foods=[')[1].split('];')[0];
+const foods=[...foodsBlock.matchAll(/\['([a-z_]+)','([^']+)',\d+,\[/g)];
+assert.equal(foods.length,30,'expected 30 new foods');
+for(const [name] of foods){assert(script.includes("'item_'+name"),`food texture path missing for ${name}`);}
+assert(/CREATIVE_TABS\.push\(\{name:'Food & Feasts'/.test(script),'Food & Feasts creative tab missing');
+assert(/id=1520\+i/.test(script),'food item IDs should append from 1520');
+assert(/makeItemVisual=function\(id,count\)/.test(script),'custom 3D food item models missing');
+assert.equal((script.match(/\['[a-z_]+_potion','Potion of /g)||[]).length,10,'expected 10 new potions');
+for(const name of ['haste','jump_boost','slow_falling','water_breathing','luck','moonwalk','confetti','levitation','heavy_gravity','echo_sense'])
+  assert(script.includes("'"+name+"'"),`potion effect ${name} missing`);
+assert(script.includes('player.effects?.luck>0'),'Luck potion gameplay hook missing');
+const ingredientLine=script.match(/const potionIngredients=\[([^\]]+)\]/);assert(ingredientLine,'new potion brewing ingredients missing');const ingredientNames=[...ingredientLine[1].matchAll(/B\.([a-z_]+)/g)].map(m=>m[1]);assert.equal(new Set(ingredientNames).size,10,'new potion ingredients must not collide with each other');const oldPotionSource=read('js/09-engine-accessibility.js'),oldPotionIngredientNames=[...oldPotionSource.matchAll(/\[\d+,'[a-z_]+_potion','Potion of [^']+','[a-z_]+',\d+,\[[^\]]+\],'([a-z_]+)'/g)].map(m=>m[1]);assert(!ingredientNames.some(n=>oldPotionIngredientNames.includes(n)),'new brewing ingredients must not override legacy potion recipes');
+assert(script.includes('let ghoststepCooldown=0')&&script.includes('phased through'),'Ghoststep wall-phasing repair missing');
+for(const name of ['feather_falling','respiration','power','flame','looting','mending','bounce','magnetism','phase_walk','confetti','yoink','boomerang','midas_touch','tiny_world'])
+  assert(script.includes("['"+name+"'"),`enchantment ${name} missing`);
+assert(script.includes('enchantedBook:true'),'enchanted books missing');
+assert(script.includes('minecart')&&script.includes('createMinecart')&&script.includes('cartTick'),'minecart entity/update missing');
+assert(script.includes('B.detector_rail')&&script.includes('B.powered_rail')&&script.includes('B.activator_rail'),'rail variants missing');
+assert(script.includes("paint('Aurora Gate'")&&script.includes("paint('Tiny Cosmos'"),'new original paintings missing');
+assert(script.includes('playNote')&&script.includes('lastNotePower'),'note block sound/redstone hooks missing');
+assert(script.includes('fireAnimClock')&&script.includes('atlasTex.needsUpdate=true'),'animated fire texture update missing');
+assert(script.includes('oldTryPlace')&&script.includes('target.id===B.note_block'),'note block interaction missing');
+assert(script.includes('buildTradeGui=function')&&script.includes('Villager Market'),'villager trade UI replacement missing');
+assert(script.includes("#gui{overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}"),'crafting recipe companion panel overflow fix missing');
+assert(script.includes("baseBuildGuiForRecipeBook")&&script.includes("book.style.zIndex='12'")&&script.includes("wrap.style.width=g(176)"),'crafting recipe book side-by-side panel layout missing');
+assert(script.includes("'life_enchant_top'")&&script.includes("'life_enchant_side'"),'enchanting table texture repair missing');
+assert(script.includes("'life_brew_stand'"),'brewing stand texture missing');
+assert(script.includes("'life_mushroom_cap'")&&script.includes("'life_mushroom_stem'"),'mushroom block textures missing');
+assert(script.includes("'life_tnt_side'")&&script.includes("'life_tnt_top'"),'TNT texture improvements missing');
+assert(script.includes("'life_vine'")&&script.includes("model='vine'"),'vine model/texture repair missing');
+assert(script.includes('MOB_DEFS.mooshroom')&&script.includes('MOB_SPECS.mooshroom'),'mooshroom mob missing');
+assert(script.includes('MOB_DEFS.axolotl')&&script.includes('MOB_SPECS.axolotl'),'axolotl mob missing');
+assert(script.includes('heldMeshFor=function(id)')&&script.includes('g.userData.drawArrow'),'bow draw arrow animation missing');
+assert(script.includes('new THREE.ConeGeometry(.065,.22,6)')&&script.includes('new THREE.CylinderGeometry(.025,.025,.9,6)'),'arrow projectile mesh missing');
+assert(foundation.includes("[1400,'rail','Rail'")&&foundation.includes("[1403,'activator_rail'"),'reserved rail block IDs missing');
+assert(worldgen.includes('Generator 18 strongholds')&&worldgen.includes('drawStrongholds'),'stronghold generator missing');
+
+// Exercise generator 18 against the same registry the game uses. This checks
+// deterministic placement, actual underground blocks and structure discovery.
+const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m=>m[1]).filter(p=>p.startsWith('js/')&&p!=='js/worldgen.js');
+const allSource=scripts.map(read).join('\n');
+const context={};vm.createContext(context);
+vm.runInContext(allSource.slice(allSource.indexOf('const B = {};'),allSource.indexOf('const isBlockId ='))+';globalThis.registry={B,BLOCKS,ITEMS};',context);
+global.clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+vm.runInThisContext(worldgen,{filename:'js/worldgen.js'});
+const B=context.registry.B,make=global.MinerCraftWorldgen.makeGen;
+const g1=make(42,B,18,'overworld',{}),g2=make(42,B,18,'overworld',{});
+const sh=g1.nearestStructure(0,0,'stronghold');
+assert(sh&&sh.type==='stronghold'&&sh.y>=8&&sh.y<=34,'stronghold locator failed');
+const cx=Math.floor(sh.x/16),cz=Math.floor(sh.z/16),a=g1.genChunk(cx,cz),b=g2.genChunk(cx,cz);
+assert(a instanceof Uint16Array&&a.length===32768,'stronghold chunk format changed');
+assert.deepEqual([...a],[...b],'stronghold generation is not deterministic');
+assert.equal(g1.structureAt(sh.x,sh.y+1,sh.z),'stronghold','stronghold discovery does not identify its room');
+const counts=new Map();for(const id of a)counts.set(id,(counts.get(id)||0)+1);
+assert((counts.get(B.stone_bricks)||0)+(counts.get(B.cracked_stone_bricks)||0)>100,'stronghold rooms/walls were not generated');
+assert((counts.get(B.star_glass)||0)>0,'stronghold portal-room frames missing');
+console.log(`PASS: 30 foods, 10 potions, 14 enchantments, minecarts/rails, mob additions, GUI/texture/art hooks, Ghoststep repair, and deterministic generator-18 strongholds at ${sh.x}, ${sh.y}, ${sh.z}.`);

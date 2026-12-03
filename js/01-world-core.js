@@ -7,14 +7,14 @@ const WORLDGEN = window.MinerCraftWorldgen;
 if(!WORLDGEN) throw new Error('World generation module failed to load');
 const makeGenMain = WORLDGEN.makeGen;
 // The Nether has its own generator version (worlds that never visited it get the new Nether).
-function genVer(){return world.dimension==='outerend'?(world.realmGen||1):world.dimension==='nether'?(world.netherGen||world.genVersion||2):world.dimension==='end'?(world.endGen||1):(world.genVersion||2);}
+function genVer(){return world.dimension==='outerend'?(world.realmGen||1):world.dimension==='nether'?(world.netherGen||world.genVersion||2):world.dimension==='end'?(world.endGen||1):world.dimension==='tesseract'?(((world.tesseractPhase||0)%4)+1):(world.genVersion||2);}
 let gen = null;          // main-thread generator (height/biome queries + fallback)
 let workers = [];
 let workerBusy = [];
 function startWorkers(seed){
   const epoch=world.meshEpoch||0;
   workers.forEach(w=>w.terminate()); workers=[]; workerBusy=[];
-  gen = makeGenMain(seed, B,genVer(),world.dimension||'overworld');
+  gen = makeGenMain(seed, B,genVer(),world.dimension||'overworld',world.features||{});
   const n = clamp((navigator.hardwareConcurrency||4)-1, 1, 3);
   try{
     const workerURL = new URL('js/worldgen.js', document.baseURI);
@@ -22,7 +22,7 @@ function startWorkers(seed){
       const w = new Worker(workerURL);
       w.onmessage = (e)=>{if(epoch!==(world.meshEpoch||0))return;workerBusy[i]--;onChunkData(e.data.cx,e.data.cz,e.data.data);};
       w.onerror = ()=>{if(epoch!==(world.meshEpoch||0))return;workers.forEach(worker=>worker.terminate());workers=[];workerBusy=[];for(const c of world.chunks.values())if(!c.data)c.requested=false;toast('Terrain worker unavailable; using local generation');};
-      w.postMessage({type:'init', seed, B,version:genVer(),dimension:world.dimension||'overworld'});
+      w.postMessage({type:'init', seed, B,version:genVer(),dimension:world.dimension||'overworld',features:world.features||{}});
       workers.push(w); workerBusy.push(0);
     }
   }catch(err){ workers=[]; }

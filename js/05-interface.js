@@ -242,9 +242,9 @@ function buildGui(){
   const host=$('gui'); host.innerHTML=''; guiSlots=[];
   const wrap=el('div',null,{position:'relative', left: (recipeBookOpen && (guiOpen==='inventory'||guiOpen==='table')) ? g(76) : 0},host);
   let panel;
-  if(guiOpen==='enchant'){panel=el('div','panel',{width:g(230),height:g(190)},wrap);buildEnchantGui(panel);
+  if(guiOpen==='enchant'){panel=el('div','panel',{width:g(260),height:g(250)},wrap);buildEnchantGui(panel);
   }else if(guiOpen==='brewing'){panel=el('div','panel',{width:g(176),height:g(166)},wrap);label(panel,58,7,'Brewing Stand');for(let i=0;i<3;i++)addSlot(panel,36+i*36,45,{arr:guiData.slots,i,kind:'brew_bottle'});addSlot(panel,80,18,{arr:guiData.slots,i:3,kind:'brew_ingredient'});addSlot(panel,8,18,{arr:guiData.slots,i:4,kind:'brew_fuel'});const progress=label(panel,8,68,'Blaze fuel · 20 seconds per brew');progress.classList.add('brew-progress');progress.style.fontSize=g(9);addInvSlots(panel,8,84);
-  }else if(guiOpen==='trade'){panel=el('div','panel',{width:g(210),height:g(202)},wrap);buildTradeGui(panel,guiData);
+  }else if(guiOpen==='trade'){panel=el('div','panel',{width:g(280),height:g(230)},wrap);buildTradeGui(panel,guiData);
   }else if(guiOpen==='journal'){panel=el('div','panel',{width:g(292),height:g(214)},wrap);buildJournal(panel);
   }else if(guiOpen==='sign'){
     panel=el('div','panel',{width:g(176),height:g(90)},wrap);label(panel,12,10,'Edit Sign (16 characters)');
@@ -486,7 +486,7 @@ $('gui').addEventListener('contextmenu',(e)=>e.preventDefault());
    ========================================================================= */
 const SPLASHES=['Infinite blocks!','100% procedural!','Now with caves!','Punch a tree!','Blossoms!','Made of cubes!','Also try sleeping!','Synthesized!','Diggy diggy!','Watch for cacti!','Greedy for blocks!','Voxels!'];
 let menuReturn='title', newMode='survival';
-function showScreen(id){ for(const s of ['title','worlds','newworld','options','pause','death','loading','multiplayer','mphost','mpconnect','worldtools','controls']) $(s).classList.toggle('hidden', s!==id); }
+function showScreen(id){ for(const s of ['title','worlds','newworld','options','pause','death','loading','multiplayer','mphost','mpconnect','worldtools','controls','features']) $(s).classList.toggle('hidden', s!==id); }
 function onStateChange(s){
   $('hud').classList.toggle('hidden', !(s==='playing'||s==='inventory'||s==='paused'||s==='dead'||s==='chat'));
   if(s==='title'){ showScreen('title'); refreshTitle(); }
@@ -606,7 +606,7 @@ function setupTitleWorld(meta){
   const seed = meta ? meta.seed : 20261018;
   world.dimension=meta?.dimension||'overworld';world.dimensionStates=meta?.dimensions||{};
   world.dimension=meta?.dimension||'overworld';
-  world.genVersion=meta?.generator||14;world.netherGen=meta?.netherGen||(meta?world.genVersion:12);world.endGen=meta?.endGen===1||meta?.endGen===2?meta.endGen:(meta?1:2);world.realmGen=1;world.realm=normRealm(meta?.realm);
+  world.genVersion=meta?.generator||18;world.netherGen=meta?.netherGen||(meta?Math.min(world.genVersion,16):16);world.endGen=meta?.endGen===1||meta?.endGen===2?meta.endGen:(meta?1:2);world.realmGen=1;world.realm=normRealm(meta?.realm);world.tesseractPhase=(meta?.tesseractPhase|0)%4;world.tesseractClock=meta?.tesseractClock||0;world.features=Object.assign({atomicAge:true,deepDark:true,redstone:true,animals:true},meta?.features||{atomicAge:CONFIG.featureAtomicAge!==false,deepDark:CONFIG.featureDeepDark!==false,redstone:CONFIG.featureRedstone!==false});world.sculkWarnings=meta?.sculkWarnings||0;world.rules=Object.assign({doDaylightCycle:true,doMobSpawning:true,keepInventory:false},meta?.rules||{});world.notePitches=Object.assign(world.notePitches||{},meta?.notePitches||{});world.minecartRecords=Array.isArray(meta?.minecarts)?meta.minecarts:[];
   world.persist = !!meta;            // read saved edits so the panorama shows your builds
   if(world.seed!==seed || !workers.length||world.builtGenVersion!==genVer()||world.builtDimension!==(world.dimension||'overworld')){ world.edits.clear(); world.dirtyEdits.clear(); startWorld(seed, null, false); }
   if(meta){ titleCam.x=meta.p.x; titleCam.z=meta.p.z; titleCam.y=Math.max(meta.p.y+6, SEA+12); }
@@ -627,7 +627,7 @@ function beginGame(seed, meta, mode){
   respawnPending=false;resetMobs();clearSigns();resetRedstone();
   if(world.builtDimension!==world.dimension){world.edits.clear();world.dirtyEdits.clear();}
   if(world.loadedSlot!==worldSlot){world.edits.clear();world.dirtyEdits.clear();world.seed=NaN;world.loadedSlot=worldSlot;}
-  world.genVersion=meta?.generator||14;world.netherGen=meta?.netherGen||(meta?world.genVersion:12);world.endGen=meta?.endGen===1||meta?.endGen===2?meta.endGen:(meta?1:2);world.realmGen=1;world.realm=normRealm(meta?.realm);
+  world.genVersion=meta?.generator||18;world.netherGen=meta?.netherGen||(meta?Math.min(world.genVersion,16):16);world.endGen=meta?.endGen===1||meta?.endGen===2?meta.endGen:(meta?1:2);world.realmGen=1;world.realm=normRealm(meta?.realm);world.tesseractPhase=(meta?.tesseractPhase|0)%4;world.tesseractClock=meta?.tesseractClock||0;world.features=Object.assign({atomicAge:true,deepDark:true,redstone:true,animals:true},meta?.features||{atomicAge:CONFIG.featureAtomicAge!==false,deepDark:CONFIG.featureDeepDark!==false,redstone:CONFIG.featureRedstone!==false});world.sculkWarnings=meta?.sculkWarnings||0;world.rules=Object.assign({doDaylightCycle:true,doMobSpawning:true,keepInventory:false},meta?.rules||{});world.notePitches=Object.assign(world.notePitches||{},meta?.notePitches||{});world.minecartRecords=Array.isArray(meta?.minecarts)?meta.minecarts:[];
   world.mp=meta?.mp&&typeof meta.mp==='object'?meta.mp:null;
   world.persist = true;
   if(!meta){ world.edits.clear(); world.containers.clear(); }
@@ -645,6 +645,7 @@ function beginGame(seed, meta, mode){
     for(const packed of meta.pendingItems||[]){const st=unpackStack(packed);if(st){const left=inv.add(st.id,st.count,st);if(left)spawnItem(st.id,left,player.pos.x,player.pos.y+1,player.pos.z,false,st);}}
     for(const [k,c] of (meta.containers||[])){ const [x,y,z]=k.split(',').map(Number); const o={type:c.t, slots:c.s.map(unpackStack), burn:c.b, burnMax:c.bm, cook:c.c,powered:!!c.p, x,y,z}; if(c.t==='grave'){o.owner=typeof c.o==='string'?c.o:'';o.xp=Number.isFinite(c.x)?c.x:0;} if(c.t==='console'&&typeof c.o==='string')o.owner=c.o; world.containers.set(k,o); }
   } else {
+    if(world.notePitches)for(const k of Object.keys(world.notePitches))delete world.notePitches[k];world.minecartRecords=[];
     dayTime=0.27; world.dayLock=false; Object.assign(player,{health:20,food:20,sat:5,xp:0,flying:false,air:300,fire:0});
     world.spawn=null;
   }

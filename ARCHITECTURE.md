@@ -100,6 +100,24 @@ outputs for existing generator versions, and add a new version when a terrain
 change should affect new worlds. Changes to generation do not retroactively
 rewrite chunks already saved in existing worlds.
 
+## Gameplay update (world generator 16 / save metadata v24)
+
+The `js/11-world-improvements.js` runtime extension adds water-sensitive Endermen,
+four temporal Tesseract slices, persistent prison-camp sentries, original
+procedural jukebox discs, tamed-wolf collars and sit poses, an Elder Dragon
+arrival sequence, and an expanded Juggernaut model. The Singularity routes the
+player into the Tesseract dimension; its four W-slices have distinct palettes,
+structures, chronogates, and gravity behavior. The Tesseract phase is persisted
+with the world metadata and its chunk keys are phase-specific.
+
+World generator version 16 adds large Overworld structures (mountain keeps,
+sky bridges, prison camps, watchtowers, ruined towers, and shrines) and Nether
+structures (bastions, huts, watchtowers, soul forges, piglin prisons, and
+fortresses). As with all versioned terrain generation, previously generated
+chunks are preserved; explore new terrain or create a new world to encounter
+the expanded structures. Music discs use appended item IDs 1072–1075; the
+existing block and item IDs are not renumbered.
+
 ## Local development and checks
 
 Serve the directory over HTTP (rather than opening `index.html` as a `file://`

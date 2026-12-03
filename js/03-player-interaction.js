@@ -104,7 +104,10 @@ function updatePlayer(dt){
     }
     p.vel.y = Math.max(p.vel.y, -4);
   } else {
-    p.vel.y -= 28*dt;
+    const tPhase=world.dimension==='tesseract'?(world.tesseractPhase||0):1;
+    const tGravity=world.dimension==='tesseract'?[8,18,-17,3][tPhase]:28;
+    p.vel.y -= tGravity*dt;
+    if(world.dimension==='tesseract'){if(tPhase===1)p.vel.x+=9*dt;else if(tPhase===3)p.vel.z-=9*dt;}
     if(p.vel.y < -60) p.vel.y = -60;
     if(jump && p.onGround){ p.vel.y = 8.7; p.onGround=false;
       if(p.sprinting){ p.vel.x += -sinY*1.6; p.vel.z += -cosY*1.6; }
@@ -145,7 +148,9 @@ function updatePlayer(dt){
   const hs = Math.hypot(pos.x-p._lx||0, pos.z-p._lz||0);
   if(p.onGround && !p.inWater){ p.walkDist += Math.hypot(p.vel.x,p.vel.z)*dt; }
   if(p.walkDist > (p.sprinting?2.2:1.8)){ p.walkDist=0; if(events.onStep) events.onStep(); }
-  if(pos.y < -30){ if(p.mode==='survival'){ p.voidT=(p.voidT||0)+dt; if(p.voidT>.5){ p.voidT=0; damage(4,'void'); } if(pos.y<-90){ pos.y=-90; p.vel.y=0; } } else { pos.y = 100; p.vel.set(0,0,0); } }
+  if(world.dimension==='end'&&pos.y < -30&&p.mode!=='spectator'){p.endVoidT=(p.endVoidT||0)+dt;if(p.endVoidT>=1.05&&gameState!=='dead'){p.endVoidT=0;die('void');}}
+  else if(pos.y < -30){ if(p.mode==='survival'){ p.voidT=(p.voidT||0)+dt; if(p.voidT>.5){ p.voidT=0; damage(4,'void'); } if(pos.y<-90){ pos.y=-90; p.vel.y=0; } } else { pos.y = 100; p.vel.set(0,0,0); } }
+  if(pos.y>=-30)p.endVoidT=0;
   void hs; void startY;
 }
 function updateCamera(dt){
@@ -363,6 +368,8 @@ function tryPlace(repeat=false){
   }
   const held=inv.held(); if(!held || !isBlockId(held.id)&&held.id!==B.redstone&&!ITEMS[held.id]?.places) return false;
   let id=held.id===B.redstone?B.wire:ITEMS[held.id]?.places||held.id; const b=BLOCKS[id];
+  if(b?.rail&&!isSolidAt(target.x+target.nx,target.y+target.ny-1,target.z+target.nz))return false;
+  if(b?.model==='vine'&&![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dz])=>BLOCKS[world.getBlock(target.x+target.nx+dx,target.y+target.ny,target.z+target.nz+dz)]?.solid)&&!BLOCKS[world.getBlock(target.x+target.nx,target.y+target.ny+1,target.z+target.nz)]?.solid)return false;
   if(b.model==='ladder'&&target.ny===0)id=b.base+SHAPE_DIR.findIndex(d=>d[0]===target.nx&&d[1]===target.nz);
   else if(b.facing!==undefined){ const k=((Math.round(player.yaw/(Math.PI/2))%4)+4)%4; id=b.base+((4-k+(b.model==='stairs'||b.model==='bed'?2:0))%4); }
   let x=target.x+target.nx, y=target.y+target.ny, z=target.z+target.nz;

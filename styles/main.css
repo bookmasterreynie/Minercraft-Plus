@@ -146,3 +146,6 @@ body.touch input{font-size:max(16px,1em)}
 #guiTouch .btn{background-color:#555}
 .screen{overflow-y:auto}
 #options,#worlds,#death{justify-content:safe center}
+
+/* Life update: allow the recipe book to sit beside the crafting screen. */
+#gui{overflow:visible!important}

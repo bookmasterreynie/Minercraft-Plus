@@ -18851,6 +18851,6 @@
   "atlasBuild": {
     "sourceDirectory": "atlas-source",
     "command": "py tools/texture-pipeline/minercraft_texture_pipeline.py build --source assets/texture-export/atlas-source --out assets/generated",
-    "note": "The existing atlas loader applies atlas-source PNG replacements. standalone/ and data-textures/ are exported for editing/reference and are not automatically hot-swapped by the current atlas override loader."
+    "note": "When this export is extracted to assets/texture-export/, the runtime loader applies its atlas, standalone tiles, tracked CanvasTextures, initialized DataTextures, and GUI/item images. The optional assets/generated atlas patch is applied afterward and takes precedence."
   }
 }

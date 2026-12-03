@@ -32,6 +32,7 @@
     <button class="btn" id="bContinue">Continue</button>
     <button class="btn" id="bNew">Singleplayer</button>
     <button class="btn" id="bMulti">Multiplayer</button>
+    <button class="btn" id="bFeatures" style="margin-top:calc(var(--g)*5)">Feature Select...</button>
     <div class="row" style="margin-top:calc(var(--g)*10)"><button class="btn half" id="bOptT">Options...</button><button class="btn half" id="bSoundT"></button></div>
     <div class="foot sh" style="left:calc(var(--g)*2)">Minercraft 1.0</div>
     <div class="foot sh" style="right:calc(var(--g)*2)" id="soundStatusT">Synthesized sounds</div>
@@ -131,6 +132,15 @@
     <div class="lbl" style="text-align:center;margin-top:calc(var(--g)*4);font-size:calc(var(--g)*9);line-height:1.25">Your world stays online while you play. Keep this tab open; other players join through your browser.</div>
     <div class="row" style="margin-top:calc(var(--g)*10)"><button class="btn half" id="bMphStart">Start Hosting</button><button class="btn half" id="bMphCancel">Cancel</button></div>
   </div>
+  <div id="features" class="screen dirtbg hidden">
+    <div class="sh">Feature Select</div>
+    <div class="lbl" style="max-width:calc(var(--g)*250);text-align:center;line-height:1.35;margin:calc(var(--g)*8) 0">Choose which optional systems are enabled in newly created worlds. Existing worlds keep their saved choices.</div>
+    <button class="btn" id="tFeatureAtomic">Fallout / Atomic Age: ON</button>
+    <button class="btn" id="tFeatureDeepDark">Deep Dark & Warden: ON</button>
+    <button class="btn" id="tFeatureRedstone">Expanded Redstone: ON</button>
+    <div class="lbl" style="max-width:calc(var(--g)*250);text-align:center;line-height:1.3;margin-top:calc(var(--g)*8)">Core commands and ordinary survival content remain available.</div>
+    <button class="btn" id="bFeaturesDone" style="margin-top:calc(var(--g)*12)">Done</button>
+  </div>
   <!-- multiplayer: connecting / errors -->
   <div id="mpconnect" class="screen dirtbg hidden">
     <div class="sh" id="mpcText">Connecting…</div>
@@ -163,9 +173,12 @@
 <script defer src="js/07-world-content.js"></script>
 <script defer src="js/08-feature-expansions.js"></script>
 <script defer src="js/09-engine-accessibility.js"></script>
+<script defer src="js/13-life-rails-food-and-art.js"></script>
 <script defer src="js/assets/03-external-textures.js"></script>
 <script defer src="js/assets/04-full-visual-textures.js"></script>
 <script defer src="js/10-boot-multiplayer.js"></script>
+<script defer src="js/11-world-improvements.js"></script>
+<script defer src="js/12-deepdark-redstone-commands.js"></script>
 <script defer src="js/devtools/texture-export.js"></script>
 </body>
 </html>
