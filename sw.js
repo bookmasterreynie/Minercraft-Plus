@@ -1,6 +1,6 @@
 // Offline support for the installed app. Network first, so players always get
 // the latest version when online; the cache is only used when offline.
-const CACHE = 'minercraft-v1';
+const CACHE = 'minercraft-v13';
 const CDNS = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', () => self.skipWaiting());

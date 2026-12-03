@@ -18,14 +18,47 @@ Two limits on that freedom:
 
 ## Layout
 
-- `index.html` — the whole game: HTML, CSS and JavaScript in one file
-  (~13,800 lines, ~1.34 MB; many lines are very long, so read by line ranges
-  or grep rather than opening it whole). The code is split into numbered
-  sections with banner comments (`1. CONFIG & SMALL HELPERS` … `67. CATACLYSMS`); grep for the banner to find a system. Numbers are labels,
-  not file order: 1-42 run roughly in order, then 44-59, then the newest
-  sections 60+ just before `20. BOOT`, and `43. MULTIPLAYER` comes last,
-  after BOOT (its `const net`/`NET_V` are not initialised while earlier
-  sections load, so only touch `net` inside functions).
+- `index.html` — the small HTML shell and the single source of truth for
+  script load order. Keep the game UI markup here; keep styles and behavior
+  in their own files. Local scripts use `defer` and must remain in the order
+  listed below.
+- `styles/main.css` — the UI stylesheet, extracted from the old inline style.
+- `js/00-foundation.js` — configuration, shared helpers, block/item
+  registries, and the original core definitions (sections 1–2).
+- `js/assets/01-procedural-textures.js` — the 16×16 procedural block texture
+  atlas (section 3).
+- `js/assets/02-item-art.js` — hand-drawn item tiles and icon helpers
+  (section 15b).
+- `js/worldgen.js` — self-contained world-generation API. The same file is
+  loaded by the page and directly by terrain workers.
+- `js/01-world-core.js` — world/chunk storage, generator bootstrap, mesher.
+- `js/02-rendering-streaming.js` — renderer, materials, scene and chunk
+  streaming.
+- `js/03-player-interaction.js` — player input, physics and block interaction.
+- `js/04-world-systems.js` — saves, persistence and world-level systems.
+- `js/05-interface.js` — HUD, menus, GUI and interface helpers.
+- `js/06-simulation-entities.js` — game loop, entities, mobs, audio and
+  simulation systems.
+- `js/07-world-content.js` — world content and post-launch content systems.
+- `js/08-feature-expansions.js` — feature updates and their integration hooks.
+- `js/09-engine-accessibility.js` — engine improvements, accessibility and
+  later world/dimension systems.
+- `js/10-boot-multiplayer.js` — boot code and multiplayer integration.
+- `assets/icons/` and `assets/sounds/` — install icons and the optional OGG
+  sound pack (with its manifest). Put future editable/static art under
+  `assets/`; procedural atlas art stays in `js/assets/`.
+- `manifest.webmanifest`, `sw.js` — install metadata and the offline cache.
+- `tests/quality-regression.cjs` — syntax, content-ID, asset, and deterministic
+  world-generation regression checks.
+
+The JavaScript files are **ordered classic scripts**, not ES modules. Their
+top-level declarations intentionally share one global lexical scope, and
+ several later features wrap functions declared earlier. Do not add `type="module"`,
+ `async`, or change the `defer` load order without a deliberate migration of
+ those shared references. Section numbers in comments are historical feature
+ labels, not a promise that every section is stored in numeric order. In
+ particular, the multiplayer `const net`/`NET_V` declarations must remain
+ after BOOT; only access `net` inside functions executed after initialization.
 - Section 2 defines every block and item. Section 44 draws the textures for
   the blocks and items added in the Caves & Cliffs update (from the
   `EXT_TEX` recipes set in section 2) and holds their recipes, creative-tab
@@ -60,7 +93,7 @@ Two limits on that freedom:
   ambient motes (wraps `updateSky`), `/locate` and `/netherupdate`. It also
   holds two shared mob fixes: `unsafeStep()` keeps ground mobs from walking
   off ledges or into lava, and `mobDamage` melee hits knock the player back.
-- The generator-10 Nether is `makeNether10()` in `worldgen-src`: density is
+- The generator-10 Nether is `makeNether10()` in `js/worldgen.js`: density is
   sampled on a 4×4×4 grid and interpolated (`columnSolid()` reproduces it
   exactly for one column, which huge fungi and bastions use to find floors
   in neighbouring chunks). Fortresses and bastions are planned per 256-block
@@ -183,9 +216,9 @@ Two limits on that freedom:
   a Space keydown hook (Skyhop/Blinking), Echo Sight via mob material depthTest,
   and the Brewing Guide panel (a `buildGui` wrapper for the brewing stand).
 - Section 71 (before 68) is the Outer Realm: dimension `'outerend'` (chunk prefix `o.c.`, fixed arrival
-  like the End), generator `makeRealmGen` in worldgen-src (`world.realmGen` 1; four sector biomes round
+  like the End), generator `makeRealmGen` in `js/worldgen.js` (`world.realmGen` 1; four sector biomes round
   the hub: 0 Prism Barrens east, 1 Glowcap Jungle south, 2 Ashen Rift west, 3 Rimeglass Expanse north;
-  `gen.statues`, `gen.pedestals`, `gen.arrival`, `gen.gate`). `realmGatewayCells(B)` (worldgen-src) is the
+  `gen.statues`, `gen.pedestals`, `gen.arrival`, `gen.gate`). `realmGatewayCells(B)` (`js/worldgen.js`) is the
   arch shared by the End gateway and the realm's return gate. `world.realm` (meta v22, `normRealm`) holds
   the End gate position, dragon state and reward flag; guests get it as `rl` and `'realm'` messages. The
   host builds the End gate once the Starwing is dead (`realmPlaceGate`, from a `tickEndPortals` wrapper);
@@ -258,7 +291,7 @@ Two limits on that freedom:
   nebula veils, drifting motes). The Starwing model is `MOB_SPECS.starwing` (palette `SW`),
   next to `tickBoss`.
 - Ground Zero is a fourth dimension (`DIMENSIONS`, chunk prefix `g.c.`,
-  `makeZeroGen` in worldgen-src, fixed arrival like the End; `mode 'gate'`
+  `makeZeroGen` in `js/worldgen.js`, fixed arrival like the End; `mode 'gate'`
   returns you to the gate you left). Fission Gates are lead-block frames lit
   with a fuel rod (`tickGates`). ICBM silos are generator 11 (`siloAt`,
   `structureAt` → `'silo'`).
@@ -267,28 +300,39 @@ Two limits on that freedom:
   dust, sparks and shockwave as instanced billboards (drawn late in the shader
   pipeline, soft against the scene depth on Ultra) and drive camera shake,
   the `uBoom` terrain light and `sfx.explode(dist,power)` / `sfx.deafen()`.
-- Villages (generator 7+) live in `worldgen-src`: `villageAt()` plans a cell,
+- Villages (generator 7+) live in `js/worldgen.js`: `villageAt()` plans a cell,
   `drawVillages()` draws the overlapping pieces into each chunk.
 - `world.dimension` can be unset for the overworld; compare with
   `(world.dimension||'overworld')`.
-- `<script type="text/plain" id="worldgen-src">` — terrain generation. It runs
-  both on the main thread and in Web Workers (built from this text at
-  runtime), so it must stay self-contained: no references to anything outside
-  that block.
-- `manifest.webmanifest`, `sw.js`, `icons/` — the installable app (Chrome's install
-  icon / Add to Home screen). `sw.js` is network-first: online players always get
-  the latest `main`; the cache is only used offline. It ignores range requests
-  and off-site hosts except the CDNs, so multiplayer relays are untouched.
-- `sounds/` — optional `.ogg` sound pack plus `manifest.json`; the game falls
-  back to synthesized Web Audio sounds.
+- `js/worldgen.js` — terrain generation. It runs both in the page and as a
+  dedicated Worker, so keep it self-contained and do not rely on DOM/game globals.
+  Its page API is `window.MinerCraftWorldgen`; worker messages are `init` and `gen`.
+- `manifest.webmanifest`, `sw.js`, `assets/icons/` — the installable app
+  (Chrome install icon / Add to Home screen). `sw.js` is network-first: online
+  players get current files; the cache is for offline use. Increment its cache
+  name when a release changes files that must not be mixed with older cached
+  versions. It ignores range requests and off-site hosts except the CDNs, so
+  multiplayer relays are untouched.
+- `assets/sounds/` — optional `.ogg` sound pack plus `manifest.json`; the game
+  falls back to synthesized Web Audio sounds.
 - `tests/quality-regression.cjs` — the regression suite.
 
 ## Hard rules
 
-- **Keep it one static file.** No bundler, no npm dependencies at runtime.
-  The only external script is three.js r128 from cdnjs, and the test asserts
-  that list exactly. Don't add another `<script src>` without updating the
-  test on purpose.
+- **Keep it static and dependency-light.** No bundler and no npm dependencies
+  at runtime. The only external script is three.js r128 from cdnjs. Local
+  scripts are plain ordered classic scripts (not modules); keep the order in
+  `index.html` and `tests/quality-regression.cjs` synchronized. Do not add an
+  external runtime dependency without a deliberate review.
+- Keep `index.html` focused on markup and startup wiring. Put UI rules in
+  `styles/main.css`, browser logic in its numbered `js/` module, procedural
+  atlas drawings in `js/assets/`, and standalone/static files under `assets/`.
+  The numbered JavaScript files share top-level declarations, so avoid reusing
+  `const`/`let` names declared in another file.
+- World generation is special: `js/worldgen.js` must remain standalone because
+  the exact same file is loaded on the main thread and inside Web Workers.
+  Expose any new worker-safe helper through `MinerCraftWorldgen` rather than
+  reaching into page state.
 - **Item ids are global.** Items are also defined outside section 2 (boats at
   452, spawn eggs from 400, and 1024+ in sections 64-65); the test fails if an
   id is defined twice. 256-511 is nearly full, so new items go in 1024-2047
@@ -447,9 +491,10 @@ height.
 
 ## What works best here
 
-- Probe worldgen headless: `new Function(<worldgen-src>+';return makeGen;')()`
-  in Node to measure features (cave air %, openings, river widths), render
-  top-down PPM maps, and diff chunk hashes against `main` before committing.
+- Probe worldgen headless by loading `js/worldgen.js` in Node and calling
+  `MinerCraftWorldgen.makeGen(...)` to measure features (cave air
+  percentage, openings, river widths), render top-down PPM maps, and diff chunk
+  hashes against the base branch before committing.
 - Headless browser checks: Playwright with three.js r128 served from npm
   (`three@0.128.0`) via a route for the cdnjs URL, `?autostart`, then drive
   `player`, `dayTime`, `CONFIG.shaders` through `page.evaluate`. Shader
@@ -461,3 +506,6 @@ height.
 - Keep GLSL preprocessor lines (`#ifdef`/`#endif`) on their own lines inside
   template strings.
 
+
+
+For editable textures, use `tools/texture-pipeline/README.md`. The game keeps a single 16x64 atlas; PNG files are development sources and get packed into `assets/generated/` before runtime.
